@@ -64,7 +64,7 @@ For every feature, fix, or meaningful improvement, follow this sequence:
 
 1. Plan: create or update a plan document in `plan/` covering goal, scope, approach, tasks, and verification.
 2. Select: choose the specific plan items for the current iteration.
-3. Implement: make the code change on a short-lived branch from `dev` when working with git branches.
+3. Implement: make the code change on a short-lived branch from `main`.
 4. Test: add or update `*_test.go` tests alongside the implementation.
 5. Sync Docs: update all impacted documentation.
 6. Verify: run `go test ./...` and perform any relevant manual verification.
@@ -120,26 +120,27 @@ Plan documents live in `plan/`. Each plan should include:
 
 ## Git Conventions
 
-Base branches:
+Trunk-Based Development:
 
-- `main`: stable promotion branch and current default branch
-- `dev`: integration branch for day-to-day changes
-- `master`: deprecated legacy branch; do not target new work here
+- `main` is the only ongoing development branch. Do not introduce `dev`, staging, or legacy `master` branches.
+- `release/vMAJOR.MINOR.PATCH` branches and their matching `vMAJOR.MINOR.PATCH` tags are permanent immutable archives. Never delete, force-push, or append commits to a published release branch or tag.
 
 Workflow rules:
 
-- Create short-lived working branches from `dev`.
-- Open normal feature, fix, docs, refactor, test, and release-prep PRs into `dev` first.
-- Promote `dev` into `main` with a separate PR when the integration branch is ready.
+- Create focused, short-lived working branches from `main` and open pull requests targeting `main`.
+- Ensure all CI checks pass before squash-merging into `main`.
+- Cut releases by pushing a new `release/vMAJOR.MINOR.PATCH` branch from the exact verified `main` commit (`git push origin main:refs/heads/release/vX.Y.Z`).
+- Any post-release fix must merge into `main` first and cut a new version.
 
 Branch naming:
 
-- `feature/<desc>`
+- `feat/<desc>`
 - `fix/<desc>`
 - `refactor/<desc>`
 - `docs/<desc>`
 - `test/<desc>`
-- `release/<version>`
+- `chore/<desc>`
+- `release/v<major>.<minor>.<patch>` (immutable release archive cut directly from `main`)
 
 Commit format:
 
