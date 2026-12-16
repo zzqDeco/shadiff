@@ -29,6 +29,7 @@
 | `plan/v0.5-release-hardening.plan.md` | Block v0.5.0 release until CLI service extraction, DB hook lifecycle tests, storage split, E2E helper, and command test split are complete | Completed |
 | `plan/trunk-based-branching-alignment.plan.md` | Align branch management and release automation to trunk-based `main` development and immutable `release/vX.Y.Z` branches | Completed |
 | `plan/p0-lifecycle-and-flush.plan.md` | Fix DB proxy Stop hang, replay flush window timing, record bind error handling, and Windows daemon stop signal | Completed |
+| `plan/p0-storage-safety-and-jsonl.plan.md` | Enforce FileStore session/record path safety, remove 10MB JSONL scanner line cap, and bound replay response body capture | Completed |
 
 ## Phase History
 

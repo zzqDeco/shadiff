@@ -9,15 +9,16 @@
 
 ## 2. Core Responsibility
 - Provides private path-safety helpers for `FileStore`.
-- Currently validates request-body artifact refs before opening artifact files.
+- Validates session IDs, artifact record IDs, and session-relative request-body artifact refs before any filesystem operation.
 
 ## 3. Inputs & Outputs
-- Input sources: session ID and session-relative artifact ref.
+- Input sources: session ID, record ID, and session-relative artifact ref.
 - Output results: validated absolute filesystem path or a descriptive error.
 
 ## 4. Key Implementation Details
-- Empty refs and `..` traversal are rejected.
-- Resolved paths are checked with `filepath.Rel()` to ensure they remain under the session directory.
+- `validatePathSegment()` rejects empty values, `.`, `..`, NUL bytes, path separators (`/` and `\`), volume prefixes, and multi-segment names.
+- `sessionDir()` resolves `{baseDir}/{sessionID}` and verifies with `filepath.Rel()` that the result stays strictly inside `fs.baseDir`.
+- `requestBodyArtifactPath()` validates the session ID first, rejects empty/absolute/traversal refs, and confirms the resolved path remains under the session directory.
 
 ## 5. Dependencies
 - External: Go standard library only.

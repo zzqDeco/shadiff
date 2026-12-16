@@ -2,8 +2,11 @@ package storage
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -24,7 +27,12 @@ func (fs *FileStore) appendRecord(sessionID, filename string, record *model.Reco
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
-	path := filepath.Join(fs.baseDir, sessionID, filename)
+	dir, err := fs.sessionDir(sessionID)
+	if err != nil {
+		return err
+	}
+
+	path := filepath.Join(dir, filename)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", filename, err)
@@ -54,7 +62,12 @@ func (fs *FileStore) listRecords(sessionID, filename string) ([]model.Record, er
 	fs.mu.RLock()
 	defer fs.mu.RUnlock()
 
-	path := filepath.Join(fs.baseDir, sessionID, filename)
+	dir, err := fs.sessionDir(sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	path := filepath.Join(dir, filename)
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -65,20 +78,26 @@ func (fs *FileStore) listRecords(sessionID, filename string) ([]model.Record, er
 	defer f.Close()
 
 	var records []model.Record
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 10*1024*1024) // max 10MB per line
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
+	reader := bufio.NewReaderSize(f, 64*1024)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
 		}
-		var rec model.Record
-		if err := json.Unmarshal(line, &rec); err != nil {
-			continue // skip corrupted lines
+
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			var rec model.Record
+			if unmarshalErr := json.Unmarshal(trimmed, &rec); unmarshalErr == nil {
+				records = append(records, rec)
+			}
 		}
-		records = append(records, rec)
+
+		if errors.Is(err, io.EOF) {
+			break
+		}
 	}
-	return records, scanner.Err()
+	return records, nil
 }
 
 // GetRecord retrieves a single record.

@@ -272,7 +272,7 @@ type RecordStore interface {
 | Method | Description |
 |--------|-------------|
 | `AppendRecord` | Appends a JSON-serialized record followed by a newline to `records.jsonl` |
-| `ListRecords` | Reads and deserializes all lines from `records.jsonl` (max 10 MB per line) |
+| `ListRecords` | Reads and deserializes all lines from `records.jsonl` via streaming `bufio.Reader` |
 | `GetRecord` | Linear scan of `ListRecords` output to find by record ID |
 | `CountRecords` | Returns `len(ListRecords(...))` |
 
@@ -520,7 +520,7 @@ Records use **JSONL** (JSON Lines) format for streaming append-only writes:
 
 - Each record is a single JSON object followed by a newline character (`\n`).
 - Writes are mutex-protected (`sync.RWMutex` in `FileStore`) and use `O_APPEND` for crash safety.
-- Reads use `bufio.Scanner` with a 10 MB per-line buffer limit, so full request bodies that would exceed JSONL line limits are stored out-of-line as artifacts.
+- Reads use streaming `bufio.Reader.ReadBytes('\n')` with no fixed 10 MB line cap, while full request bodies that exceed `capture.maxBodySize` are also stored out-of-line as artifacts.
 - Corrupted lines (invalid JSON) are silently skipped during reads.
 
 Diff results use standard JSON (a single JSON array), since they are written once after the full comparison completes.

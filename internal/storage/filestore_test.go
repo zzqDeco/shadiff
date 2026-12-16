@@ -744,3 +744,114 @@ func TestPruneOldest_RemovesOldCompletedSessions(t *testing.T) {
 		t.Fatalf("expected recording session to remain: %v", err)
 	}
 }
+
+func TestFileStore_RejectsInvalidSessionIDsAndRecordIDs(t *testing.T) {
+	root := t.TempDir()
+	fs, err := NewFileStore(root)
+	if err != nil {
+		t.Fatalf("NewFileStore: %v", err)
+	}
+
+	victimDir := filepath.Join(root, "victim")
+	if err := os.MkdirAll(victimDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(victim): %v", err)
+	}
+	victimMarker := filepath.Join(victimDir, "keep.txt")
+	if err := os.WriteFile(victimMarker, []byte("keep"), 0o644); err != nil {
+		t.Fatalf("WriteFile(victim): %v", err)
+	}
+
+	invalidIDs := []string{"", ".", "..", "../victim", "a/b", `a\b`, "bad\x00id"}
+	for _, badID := range invalidIDs {
+		if badID != "" {
+			if err := fs.Create(&model.Session{ID: badID, Name: "bad"}); err == nil {
+				t.Errorf("Create(%q) expected error, got nil", badID)
+			}
+		}
+		if _, err := fs.Get(badID); err == nil {
+			t.Errorf("Get(%q) expected error, got nil", badID)
+		}
+		if err := fs.Update(&model.Session{ID: badID, Name: "bad"}); err == nil {
+			t.Errorf("Update(%q) expected error, got nil", badID)
+		}
+		if err := fs.Delete(badID); err == nil {
+			t.Errorf("Delete(%q) expected error, got nil", badID)
+		}
+		if err := fs.AppendRecord(badID, makeRecord("r1", 1)); err == nil {
+			t.Errorf("AppendRecord(%q) expected error, got nil", badID)
+		}
+		if _, err := fs.ListRecords(badID); err == nil {
+			t.Errorf("ListRecords(%q) expected error, got nil", badID)
+		}
+		if _, err := fs.SaveRequestBodyArtifact(badID, "rec1", bytes.NewReader([]byte("x"))); err == nil {
+			t.Errorf("SaveRequestBodyArtifact(%q) expected error, got nil", badID)
+		}
+		if _, err := fs.OpenRequestBodyArtifact(badID, "artifacts/request-bodies/rec1.bin"); err == nil {
+			t.Errorf("OpenRequestBodyArtifact(%q) expected error, got nil", badID)
+		}
+		if err := fs.SaveResults(badID, nil); err == nil {
+			t.Errorf("SaveResults(%q) expected error, got nil", badID)
+		}
+		if _, err := fs.LoadResults(badID); err == nil {
+			t.Errorf("LoadResults(%q) expected error, got nil", badID)
+		}
+	}
+
+	if _, err := os.Stat(victimMarker); err != nil {
+		t.Fatalf("victim directory outside sessions root was affected: %v", err)
+	}
+
+	sess := makeSession("valid-sess", model.SessionRecording)
+	if err := fs.Create(sess); err != nil {
+		t.Fatalf("Create(valid): %v", err)
+	}
+	for _, badRecordID := range []string{"", ".", "..", "../escape", "sub/rec", `sub\rec`} {
+		if _, err := fs.SaveRequestBodyArtifact(sess.ID, badRecordID, bytes.NewReader([]byte("x"))); err == nil {
+			t.Errorf("SaveRequestBodyArtifact(recordID=%q) expected error, got nil", badRecordID)
+		}
+	}
+}
+
+func TestListRecords_ReadsLineLargerThan10MB(t *testing.T) {
+	fs := newTestStore(t)
+	sess := makeSession("large-jsonl", model.SessionRecording)
+	if err := fs.Create(sess); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// 9MB raw payload expands to ~12MB base64 inside a single JSONL line,
+	// exceeding the legacy 10MB bufio.Scanner token limit.
+	largeBody := bytes.Repeat([]byte("A"), 9*1024*1024)
+	rec := &model.Record{
+		ID:        "large-rec",
+		SessionID: sess.ID,
+		Sequence:  1,
+		Request: model.HTTPRequest{
+			Method: "GET",
+			Path:   "/large",
+		},
+		Response: model.HTTPResponse{
+			StatusCode: 200,
+			Body:       largeBody,
+			BodyLen:    int64(len(largeBody)),
+		},
+	}
+
+	if err := fs.AppendRecord(sess.ID, rec); err != nil {
+		t.Fatalf("AppendRecord: %v", err)
+	}
+
+	records, err := fs.ListRecords(sess.ID)
+	if err != nil {
+		t.Fatalf("ListRecords() error on >10MB JSONL line: %v", err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("len(records) = %d, want 1", len(records))
+	}
+	if len(records[0].Response.Body) != len(largeBody) {
+		t.Fatalf("response body len = %d, want %d", len(records[0].Response.Body), len(largeBody))
+	}
+	if records[0].Response.BodyLen != int64(len(largeBody)) {
+		t.Fatalf("response BodyLen = %d, want %d", records[0].Response.BodyLen, len(largeBody))
+	}
+}

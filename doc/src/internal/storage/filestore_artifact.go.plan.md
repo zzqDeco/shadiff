@@ -16,8 +16,8 @@
 - Output results: files under `artifacts/request-bodies/` and opened `io.ReadCloser` handles.
 
 ## 4. Key Implementation Details
-- `SaveRequestBodyArtifact()` writes `artifacts/request-bodies/<recordID>.bin` and returns a slash-normalized session-relative path.
-- `OpenRequestBodyArtifact()` validates refs through `requestBodyArtifactPath()` before opening files.
+- `SaveRequestBodyArtifact()` validates `sessionID` via `sessionDir()` and `recordID` via `validatePathSegment()`, writes `artifacts/request-bodies/<recordID>.bin`, and returns a slash-normalized session-relative path.
+- `OpenRequestBodyArtifact()` validates both `sessionID` and refs through `requestBodyArtifactPath()` before opening files.
 - Artifact reads and writes use the same `FileStore` mutex discipline as other store operations.
 
 ## 5. Dependencies

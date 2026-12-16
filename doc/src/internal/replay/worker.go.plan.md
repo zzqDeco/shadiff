@@ -21,6 +21,7 @@
   - `ReplayResult` -- result struct with `Original` (recorded record), `Replayed` (replay record), and `Error`.
 - Exported functions/methods:
   - `NewWorkerPool(store, concurrency, timeout, retryCount, transform)` -- creates a pool with a shared HTTP client configured with the given timeout and access to storage-backed request body artifacts.
+  - `SetMaxBodySize(maxBodySize)` -- bounds inline response body capture per replay request while still draining the response stream and recording the full `BodyLen` (values `<= 0` disable truncation).
   - `Execute(records, delay)` -- replays all records, choosing sequential mode when concurrency <= 1 or concurrent fan-out otherwise. Returns results in input order.
 - Unexported functions/methods:
   - `replayOne(original)` -- executes a single replay:
