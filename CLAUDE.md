@@ -63,26 +63,25 @@ All persistent data is stored under `~/.shadiff/`:
 
 ## Engineering Conventions
 
-### Branch Management (Integration branch flow)
+### Branch Management (Trunk-Based Development)
 
-`main` is the stable promotion branch and current default branch.
-`dev` is the integration branch for day-to-day changes.
-`master` is a deprecated legacy branch and is no longer used for new work.
+- `main` is the only ongoing development branch. Do not create `dev`, staging, or `master` branches.
+- `release/vMAJOR.MINOR.PATCH` branches and their tags are permanent immutable archives. Never delete, force-push, or rewrite a published release branch or tag.
 
 Branch naming:
-- `feature/<desc>` — new features
+- `feat/<desc>` — new features
 - `fix/<desc>` — bug fixes
 - `refactor/<desc>` — code refactoring
 - `docs/<desc>` — documentation-only changes
 - `test/<desc>` — test infrastructure or test-only changes
-- `release/<version>` — release preparation
+- `chore/<desc>` — tooling, CI, or maintenance changes
+- `release/v<major>.<minor>.<patch>` — immutable release archive cut directly from verified `main`
 
 Rules:
-- Feature branches are created from `dev`
-- Normal pull requests target `dev` first
-- Promote `dev` into `main` through a separate pull request
-- Delete branches after merge
-- Keep branches short-lived
+- Develop in focused, short-lived branches created from `main`
+- Open pull requests targeting `main` and squash-merge after CI checks pass
+- Delete working branches after merge
+- Cut releases from exact verified `main` (`git push origin main:refs/heads/release/vX.Y.Z`); fixes require merging to `main` and cutting a new version
 
 ### Commit Message Format (Conventional Commits)
 
@@ -106,7 +105,7 @@ Every feature, fix, or improvement follows a plan-first, doc-synced workflow:
 
 1. **Plan** — Create or update a plan document in `plan/` describing the goal, scope, and approach
 2. **Select** — Choose specific items from the plan to implement in the current iteration
-3. **Implement** — Write code on a short-lived branch created from `dev`
+3. **Implement** — Write code on a short-lived branch created from `main`
 4. **Test** — Write unit tests alongside implementation (`*_test.go`)
 5. **Sync Docs** — Update all affected documentation:
    - `doc/src/<file>.plan.md` for any modified source files (keep the 7-section template in sync)
@@ -146,9 +145,9 @@ The `doc/` directory contains two levels of documentation:
 #### File-level docs (in `doc/src/`)
 
 Each source file has a corresponding `doc/src/<same-path>.plan.md` document. Mapping rules:
-- `main.go` → `doc/src/main.plan.md`
-- `internal/diff/engine.go` → `doc/src/internal/diff/engine.plan.md`
-- `cmd/record.go` → `doc/src/cmd/record.plan.md`
+- `main.go` → `doc/src/main.go.plan.md`
+- `internal/diff/engine.go` → `doc/src/internal/diff/engine.go.plan.md`
+- `cmd/record.go` → `doc/src/cmd/record.go.plan.md`
 
 When modifying source files, update the corresponding doc file. When adding/removing files, update `files.index.plan.md` and `files.coverage.plan.md`.
 
@@ -162,7 +161,7 @@ When modifying source files, update the corresponding doc file. When adding/remo
 
 ### Code Review Expectations
 
-- Feature PRs target `dev` unless the task is explicitly promoting `dev` into `main`
+- All pull requests target `main` and are squash-merged once CI checks pass
 - Reviewer checks: correctness, error handling, naming, test coverage
 - Follow standard Go conventions (gofmt, effective Go)
 - New interfaces must be documented in `doc/interfaces.plan.md`

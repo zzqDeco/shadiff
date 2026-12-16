@@ -23,7 +23,7 @@ Shadiff 是一个影子流量语义对拍工具，用于跨框架/跨语言的 A
 | 技术 | 版本 | 用途 |
 |------|------|------|
 | Go | 1.25 | 主语言 |
-| Cobra | v1.9 | CLI 框架 |
+| Cobra | v1.8 | CLI 框架 |
 | slog | 标准库 | 结构化日志 + 日志轮转 |
 | JSONL | - | 流式记录存储 |
 
@@ -118,14 +118,11 @@ go build -o shadiff .
 
 ## 开发分支流转
 
-- `main` 是稳定发布基线，也是当前默认分支。
-- `dev` 是日常集成分支。
-- `master` 是已弃用的历史分支，不再承接新工作。
-- 日常开发使用从 `dev` 切出的短期工作分支。
-- 功能、修复、文档、重构和测试类 PR 先合入 `dev`。
-- 当 `dev` 稳定后，再单独发起 `dev -> main` 的 PR。
+- **单主干开发（Trunk-Based Development）**：`main` 是唯一的持续开发分支。
+- 日常开发从 `main` 切出聚焦的短期工作分支（`feat/*`、`fix/*`、`refactor/*`、`docs/*`、`test/*`、`chore/*`），向 `main` 发起 PR，待 CI 检查通过后 squash-merge 合入。
+- **不可变版本归档（Immutable Releases）**：发版时从已验证的精确 `main` 提交推送新的 `release/vMAJOR.MINOR.PATCH` 分支（`git push origin main:refs/heads/release/vX.Y.Z`）。已发布的 `release/v*` 分支和对应 tag 为永久归档，严禁删除、强推或追加提交；任何修复都必须先合入 `main` 并切出新版本。
 
-GitHub Actions 会在 `main` 和 `dev` 的 push / pull request 上运行 `go test ./...` 和 `go build -o shadiff .`。匹配 `v*.*.*` 的发布标签会构建 Linux、macOS、Windows 的 amd64/arm64 压缩包，校验压缩包内容和版本元数据，并生成 SHA-256 校验和。
+GitHub Actions 会在 `main` 的 push / pull request 上运行 `go vet ./...`、`go test -race -count=1 ./...` 和 `go build -o shadiff .`。从 `main` 推送新的 `release/vMAJOR.MINOR.PATCH` 分支时，发布流水线会校验分支不可变性与 `main` SHA 一致性、运行 CI 验证、构建 Linux/macOS/Windows 的 amd64/arm64 压缩包、校验压缩包内容与版本元数据、生成 SHA-256 校验和、自动打永久 tag 并发布 GitHub Release。
 
 构建出 `dist/` 后可以在本地校验发布资产：
 

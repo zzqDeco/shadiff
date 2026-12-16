@@ -23,7 +23,7 @@ Shadiff is a shadow traffic semantic comparison tool for cross-framework / cross
 | Technology | Version | Purpose |
 |------------|---------|---------|
 | Go | 1.25 | Primary language |
-| Cobra | v1.9 | CLI framework |
+| Cobra | v1.8 | CLI framework |
 | slog | stdlib | Structured logging with daily rotation |
 | JSONL | - | Streaming record storage |
 
@@ -118,14 +118,11 @@ go build -o shadiff .
 
 ## Development Branch Flow
 
-- `main` is the stable promotion branch and the current default branch.
-- `dev` is the integration branch for ongoing work.
-- `master` is a deprecated legacy branch and is no longer used for new work.
-- Create short-lived working branches from `dev`.
-- Open feature, fix, docs, refactor, and test PRs into `dev` first.
-- Promote `dev` into `main` with a separate PR when ready.
+- **Trunk-Based Development**: `main` is the only ongoing development branch.
+- Develop in focused, short-lived `feat/*`, `fix/*`, `refactor/*`, `docs/*`, `test/*`, or `chore/*` branches created from `main`, open a pull request targeting `main`, and squash-merge after CI checks pass.
+- **Immutable Releases**: Cut releases by pushing a new `release/vMAJOR.MINOR.PATCH` branch from the exact verified `main` commit (`git push origin main:refs/heads/release/vX.Y.Z`). Published `release/v*` branches and their tags are permanent archives — never delete, force-push, or append commits to them. Any fix must land on `main` and cut a new version.
 
-GitHub Actions run `go test ./...` and `go build -o shadiff .` on pushes and pull requests for `main` and `dev`. Release tags matching `v*.*.*` build Linux, macOS, and Windows archives for amd64 and arm64, verify archive contents and version metadata, and publish SHA-256 checksums.
+GitHub Actions run `go vet ./...`, `go test -race -count=1 ./...`, and `go build -o shadiff .` on pushes and pull requests for `main`. Pushing a new `release/vMAJOR.MINOR.PATCH` branch from `main` validates immutability and source alignment, runs CI verification, builds Linux, macOS, and Windows archives for amd64 and arm64, verifies archive contents and version metadata, publishes SHA-256 checksums, creates the permanent tag, and publishes the GitHub Release.
 
 Release assets can be checked locally after building `dist/`:
 
