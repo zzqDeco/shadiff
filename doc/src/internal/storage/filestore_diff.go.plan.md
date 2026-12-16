@@ -16,6 +16,7 @@
 - Output results: pretty-printed JSON diff result files under each session directory.
 
 ## 4. Key Implementation Details
+- Both `SaveResults()` and `LoadResults()` validate `sessionID` through `sessionDir()`.
 - `SaveResults()` writes the full result slice to `diff-results.json`.
 - `LoadResults()` returns `nil, nil` when no diff result file exists.
 - JSON decode errors are returned with context.

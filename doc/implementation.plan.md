@@ -262,7 +262,7 @@ Each `replayOne()` call:
 Records use JSONL (JSON Lines) format rather than a single JSON array for two reasons:
 
 1. **Append-only writes**: Each record is atomically appended as a single line. No need to read-modify-write the entire file. File is opened with `O_CREATE|O_APPEND|O_WRONLY`.
-2. **Streaming reads**: Records can be read line-by-line with bounded memory. The scanner buffer is set to max 10 MB per line to handle large response bodies.
+2. **Streaming reads**: Records are read line-by-line via `bufio.Reader.ReadBytes('\n')` without a hardcoded 10 MB scanner token limit, so Base64-encoded large bodies round-trip safely.
 
 Corruption tolerance: if a line fails `json.Unmarshal`, it is silently skipped. This prevents a single corrupted record from breaking the entire session.
 

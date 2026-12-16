@@ -16,7 +16,7 @@
 - Output results: session directories and `session.json` files under `{baseDir}/sessions/{id}/`.
 
 ## 4. Key Implementation Details
-- Public methods acquire the `FileStore` mutex before filesystem access.
+- Public methods acquire the `FileStore` mutex and resolve session directories through `sessionDir()` before filesystem access so invalid or traversal session IDs cannot escape `{baseDir}/sessions/`.
 - `Create()` assigns an 8-character UUID when needed, initializes timestamps, tags, and metadata, and writes `session.json`.
 - `List()` skips corrupted session directories and sorts by `UpdatedAt` descending.
 - `PruneOldest()` removes oldest non-recording sessions until the configured maximum is satisfied.

@@ -331,7 +331,7 @@ Records are stored as JSONL (JSON Lines) -- one complete JSON object per line, n
 - **Append-only writes**: new records are appended without reading/rewriting the entire file.
 - **Streaming reads**: records can be read line-by-line with constant memory overhead per line.
 - **Crash resilience**: a partial write only corrupts the last line; the scanner skips malformed lines.
-- **Large file handling**: the `bufio.Scanner` is configured with a 10MB per-line buffer to handle large request/response bodies.
+- **Large line handling**: records are read using a streaming `bufio.Reader` (`ReadBytes('\n')`) without a hardcoded 10MB token limit so Base64-encoded bodies up to `maxBodySize` round-trip safely.
 
 Each JSONL line contains a complete `model.Record`:
 

@@ -34,6 +34,7 @@ type EngineConfig struct {
 	Timeout      time.Duration
 	RetryCount   int
 	Delay        time.Duration
+	MaxBodySize  int64
 	SideEffectCh <-chan model.SideEffect
 	Flusher      sideEffectFlusher
 	FlushTimeout time.Duration
@@ -55,10 +56,13 @@ func NewEngine(store *storage.FileStore, cfg EngineConfig) *Engine {
 		concurrency = 1
 	}
 
+	pool := NewWorkerPool(store, concurrency, timeout, cfg.RetryCount, transform)
+	pool.SetMaxBodySize(cfg.MaxBodySize)
+
 	return &Engine{
 		store:        store,
 		sessionID:    cfg.SessionID,
-		pool:         NewWorkerPool(store, concurrency, timeout, cfg.RetryCount, transform),
+		pool:         pool,
 		delay:        cfg.Delay,
 		sideEffectCh: cfg.SideEffectCh,
 		flusher:      cfg.Flusher,

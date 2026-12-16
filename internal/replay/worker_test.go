@@ -130,3 +130,29 @@ func TestWorkerPool_ReplaysFromRequestBodyArtifact(t *testing.T) {
 		t.Fatalf("replayOne() error = %v", result.Error)
 	}
 }
+
+func TestWorkerPool_BoundsResponseBodyPreviewWhilePreservingBodyLen(t *testing.T) {
+	fullBody := strings.Repeat("0123456789", 10) // 100 bytes
+	wp := NewWorkerPool(nil, 1, 0, 0, TransformConfig{TargetBaseURL: "http://example.com"})
+	wp.SetMaxBodySize(16)
+	wp.client = &http.Client{
+		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(fullBody)),
+			}, nil
+		}),
+	}
+
+	result := wp.replayOne(makeReplayRecord())
+	if result.Error != nil {
+		t.Fatalf("replayOne() error = %v", result.Error)
+	}
+	if got := string(result.Replayed.Response.Body); got != fullBody[:16] {
+		t.Fatalf("response body preview = %q, want %q", got, fullBody[:16])
+	}
+	if result.Replayed.Response.BodyLen != int64(len(fullBody)) {
+		t.Fatalf("response BodyLen = %d, want %d", result.Replayed.Response.BodyLen, len(fullBody))
+	}
+}

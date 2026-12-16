@@ -118,6 +118,7 @@ func runReplay(cmd *cobra.Command, args []string) error {
 		Timeout:      timeout,
 		RetryCount:   cfg.Replay.RetryCount,
 		Delay:        delay,
+		MaxBodySize:  cfg.Capture.MaxBodySize,
 		SideEffectCh: sideEffectCh,
 		Flusher:      hooks,
 		FlushTimeout: dbhook.DefaultFlushTimeout,

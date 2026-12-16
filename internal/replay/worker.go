@@ -19,6 +19,7 @@ import (
 type WorkerPool struct {
 	concurrency int
 	retryCount  int
+	maxBodySize int64
 	client      *http.Client
 	transform   TransformConfig
 	store       *storage.FileStore
@@ -35,6 +36,12 @@ func NewWorkerPool(store *storage.FileStore, concurrency int, timeout time.Durat
 		transform: transform,
 		store:     store,
 	}
+}
+
+// SetMaxBodySize configures the maximum inline response body preview captured per replay request.
+// A non-positive value disables truncation.
+func (wp *WorkerPool) SetMaxBodySize(maxBodySize int64) {
+	wp.maxBodySize = maxBodySize
 }
 
 // ReplayResult holds the result of a single replay
@@ -145,8 +152,8 @@ func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
 	}
 	defer resp.Body.Close()
 
-	// Read response body
-	respBody, err := io.ReadAll(resp.Body)
+	// Read response body (bounded inline preview while preserving full body length)
+	respBody, respBodyLen, err := readResponseBody(resp.Body, wp.maxBodySize)
 	if err != nil {
 		result.Error = fmt.Errorf("read response body: %w", err)
 		result.FinishedAt = time.Now().UnixMilli()
@@ -175,7 +182,7 @@ func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
 			StatusCode: resp.StatusCode,
 			Headers:    cloneHTTPHeaders(resp.Header),
 			Body:       respBody,
-			BodyLen:    int64(len(respBody)),
+			BodyLen:    respBodyLen,
 		},
 		SideEffects: []model.SideEffect{},
 		Duration:    duration,
@@ -227,6 +234,43 @@ func (wp *WorkerPool) buildReplayRequest(original model.Record) (*http.Request, 
 		return nil, fmt.Errorf("failed to build request for record %s", original.ID)
 	}
 	return httpReq, nil
+}
+
+func readResponseBody(body io.Reader, maxBodySize int64) ([]byte, int64, error) {
+	if maxBodySize <= 0 {
+		data, err := io.ReadAll(body)
+		if err != nil {
+			return nil, 0, err
+		}
+		return data, int64(len(data)), nil
+	}
+
+	var (
+		preview  bytes.Buffer
+		totalLen int64
+	)
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := body.Read(buf)
+		if n > 0 {
+			totalLen += int64(n)
+			remaining := maxBodySize - int64(preview.Len())
+			if remaining > 0 {
+				toWrite := int64(n)
+				if toWrite > remaining {
+					toWrite = remaining
+				}
+				_, _ = preview.Write(buf[:toWrite])
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, totalLen, err
+		}
+	}
+	return preview.Bytes(), totalLen, nil
 }
 
 func cloneHTTPHeaders(h http.Header) map[string][]string {

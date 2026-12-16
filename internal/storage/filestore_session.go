@@ -35,7 +35,10 @@ func (fs *FileStore) Create(session *model.Session) error {
 		session.Metadata = map[string]string{}
 	}
 
-	dir := filepath.Join(fs.baseDir, session.ID)
+	dir, err := fs.sessionDir(session.ID)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("create session dir: %w", err)
 	}
@@ -103,7 +106,10 @@ func (fs *FileStore) Update(session *model.Session) error {
 func (fs *FileStore) Delete(id string) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	dir := filepath.Join(fs.baseDir, id)
+	dir, err := fs.sessionDir(id)
+	if err != nil {
+		return err
+	}
 	return os.RemoveAll(dir)
 }
 
@@ -150,7 +156,11 @@ func (fs *FileStore) PruneOldest(maxSessions int) error {
 		if sess.Status == model.SessionRecording {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(fs.baseDir, sess.ID)); err != nil {
+		dir, err := fs.sessionDir(sess.ID)
+		if err != nil {
+			return err
+		}
+		if err := os.RemoveAll(dir); err != nil {
 			return err
 		}
 		toDelete--
@@ -160,7 +170,11 @@ func (fs *FileStore) PruneOldest(maxSessions int) error {
 }
 
 func (fs *FileStore) loadSession(id string) (*model.Session, error) {
-	path := filepath.Join(fs.baseDir, id, "session.json")
+	dir, err := fs.sessionDir(id)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "session.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -179,7 +193,11 @@ func (fs *FileStore) loadSession(id string) (*model.Session, error) {
 }
 
 func (fs *FileStore) saveSession(sess *model.Session) error {
-	path := filepath.Join(fs.baseDir, sess.ID, "session.json")
+	dir, err := fs.sessionDir(sess.ID)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "session.json")
 	data, err := json.MarshalIndent(sess, "", "  ")
 	if err != nil {
 		return err

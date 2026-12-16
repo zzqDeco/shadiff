@@ -13,8 +13,16 @@ func (fs *FileStore) SaveRequestBodyArtifact(sessionID, recordID string, src io.
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
+	sessionRoot, err := fs.sessionDir(sessionID)
+	if err != nil {
+		return "", err
+	}
+	if err := validatePathSegment(recordID, "record ID"); err != nil {
+		return "", err
+	}
+
 	relPath := filepath.Join("artifacts", "request-bodies", recordID+".bin")
-	fullPath := filepath.Join(fs.baseDir, sessionID, relPath)
+	fullPath := filepath.Join(sessionRoot, relPath)
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 		return "", fmt.Errorf("create request body artifact dir: %w", err)
 	}

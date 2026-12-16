@@ -18,7 +18,7 @@
 ## 4. Key Implementation Details
 - Structs/interfaces:
   - `Engine` -- main replay orchestrator holding a `FileStore` reference, session ID, `WorkerPool`, inter-request delay, an optional side-effect channel, pending replay side effects awaiting attribution, and an optional side-effect flusher plus timeout.
-  - `EngineConfig` -- configuration struct with fields: `SessionID`, `TargetURL`, `Concurrency`, `Timeout`, `RetryCount`, `Delay`, `SideEffectCh`, `Flusher`, and `FlushTimeout`.
+  - `EngineConfig` -- configuration struct with fields: `SessionID`, `TargetURL`, `Concurrency`, `Timeout`, `RetryCount`, `Delay`, `MaxBodySize`, `SideEffectCh`, `Flusher`, and `FlushTimeout`.
 - Exported functions/methods:
   - `NewEngine(store, cfg)` -- constructs an `Engine` with defaults (30s timeout, concurrency 1 minimum); creates a `TransformConfig` from the target URL and initializes the `WorkerPool`.
   - `Run()` -- main execution method that:

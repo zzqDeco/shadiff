@@ -14,7 +14,12 @@ func (fs *FileStore) SaveResults(sessionID string, results []model.DiffResult) e
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
-	path := filepath.Join(fs.baseDir, sessionID, "diff-results.json")
+	dir, err := fs.sessionDir(sessionID)
+	if err != nil {
+		return err
+	}
+
+	path := filepath.Join(dir, "diff-results.json")
 	data, err := json.MarshalIndent(results, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal diff results: %w", err)
@@ -27,7 +32,12 @@ func (fs *FileStore) LoadResults(sessionID string) ([]model.DiffResult, error) {
 	fs.mu.RLock()
 	defer fs.mu.RUnlock()
 
-	path := filepath.Join(fs.baseDir, sessionID, "diff-results.json")
+	dir, err := fs.sessionDir(sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	path := filepath.Join(dir, "diff-results.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {

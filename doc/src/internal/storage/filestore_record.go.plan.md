@@ -17,10 +17,11 @@
 
 ## 4. Key Implementation Details
 - `AppendRecord()` writes to `records.jsonl`; `AppendReplayRecord()` writes to `replay-records.jsonl`.
+- Both read and write paths validate `sessionID` via `sessionDir()`.
 - JSONL lines are appended under the `FileStore` write lock.
 - `listRecords()` returns `nil, nil` when the JSONL file is missing.
 - Corrupted JSONL lines are skipped, preserving the previous resilience behavior.
-- Scanner max line size remains 10 MB.
+- Uses streaming `bufio.Reader.ReadBytes('\n')` instead of a fixed 10 MB `bufio.Scanner` token cap so large Base64-encoded bodies round-trip cleanly.
 
 ## 5. Dependencies
 - Internal: `shadiff/internal/model`.
