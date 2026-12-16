@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -65,9 +66,26 @@ func init() {
 	rootCmd.AddCommand(recordCmd)
 }
 
+func parseRecordDuration(raw string) (time.Duration, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	dur, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("invalid duration: %w", err)
+	}
+	if dur <= 0 {
+		return 0, fmt.Errorf("invalid duration %q: must be positive", raw)
+	}
+	return dur, nil
+}
+
 func runRecord(cmd *cobra.Command, args []string) error {
 	cfg := currentConfig()
 	recordListen = effectiveString(cmd.Flags().Changed("listen"), recordListen, cfg.Capture.ListenAddr)
+	if _, err := parseRecordDuration(recordDuration); err != nil {
+		return err
+	}
 	dbProxies, err := resolveRecordDBProxies(cmd.Flags().Changed("db-proxy"), recordDBProxy, cfg)
 	if err != nil {
 		return err
@@ -83,6 +101,10 @@ func runRecord(cmd *cobra.Command, args []string) error {
 
 // runDaemonParent re-execs the current binary as a detached child process.
 func runDaemonParent(cobraCmd *cobra.Command, dataDir string, dbProxies []config.DBProxyConfig) error {
+	if _, err := parseRecordDuration(recordDuration); err != nil {
+		return err
+	}
+
 	// Create storage and session first so the child can use --session
 	store, err := storage.NewFileStore(dataDir)
 	if err != nil {
@@ -194,6 +216,33 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 		return fmt.Errorf("failed to create storage: %w", err)
 	}
 
+	// Validate duration before creating session or binding resources
+	duration, err := parseRecordDuration(recordDuration)
+	if err != nil {
+		return err
+	}
+
+	// Bind HTTP listener synchronously so address/port conflicts fail fast
+	listener, err := net.Listen("tcp", recordListen)
+	if err != nil {
+		if isDaemonChild {
+			if sess, getErr := store.Get(recordSession); getErr == nil {
+				sess.Status = model.SessionCompleted
+				sess.PID = 0
+				_ = store.Update(sess)
+			}
+			sessionDir := filepath.Join(dataDir, "sessions", recordSession)
+			_ = daemon.RemovePID(sessionDir)
+		}
+		return fmt.Errorf("failed to listen on %s: %w", recordListen, err)
+	}
+	listenerOwnedByServer := false
+	defer func() {
+		if !listenerOwnedByServer {
+			_ = listener.Close()
+		}
+	}()
+
 	var session *model.Session
 
 	if isDaemonChild {
@@ -242,12 +291,8 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 	defer cancel()
 
 	// Handle timeout
-	if recordDuration != "" {
-		dur, err := time.ParseDuration(recordDuration)
-		if err != nil {
-			return fmt.Errorf("invalid duration: %w", err)
-		}
-		ctx, cancel = context.WithTimeout(ctx, dur)
+	if duration > 0 {
+		ctx, cancel = context.WithTimeout(ctx, duration)
 		defer cancel()
 	}
 
@@ -275,8 +320,11 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 	// Signal handling
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
 
 	// Start server
+	listenerOwnedByServer = true
+	serveErrCh := make(chan error, 1)
 	go func() {
 		if !isDaemonChild {
 			fmt.Printf("Recording proxy started: %s -> %s\n", recordListen, recordTarget)
@@ -288,12 +336,14 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 			"session", session.ID,
 			"daemon", isDaemonChild,
 		)
-		if err := server.ListenAndServe(); err != http.ErrServerClosed {
+		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 			logger.Error("server error", err)
+			serveErrCh <- err
 		}
 	}()
 
-	// Wait for stop signal
+	// Wait for stop signal, duration timeout, or unexpected server error
+	var serveErr error
 	select {
 	case <-sigCh:
 		if !isDaemonChild {
@@ -305,6 +355,8 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 			fmt.Println("\nRecording duration reached, stopping...")
 		}
 		logger.Info("Recording duration reached", "session", session.ID)
+	case serveErr = <-serveErrCh:
+		logger.Error("Recording proxy exited unexpectedly", serveErr, "session", session.ID)
 	}
 
 	// Graceful shutdown
@@ -328,6 +380,10 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 		"session", session.ID,
 		"records", recordCount,
 	)
+
+	if serveErr != nil {
+		return fmt.Errorf("recording proxy error: %w", serveErr)
+	}
 
 	return nil
 }

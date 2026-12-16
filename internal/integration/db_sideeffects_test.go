@@ -180,7 +180,6 @@ func TestReplayDiffDetectsDBSideEffectDifference(t *testing.T) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -271,7 +270,6 @@ func TestReplayDiffDetectsRedisSideEffectDifference(t *testing.T) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -512,10 +510,10 @@ func startDBProxy(t *testing.T, dbType, targetAddr string) (*dbhook.Group, <-cha
 		select {
 		case err := <-done:
 			if err != nil {
-				t.Logf("stop %s proxy: %v", dbType, err)
+				t.Errorf("stop %s proxy: %v", dbType, err)
 			}
 		case <-time.After(5 * time.Second):
-			t.Logf("timed out stopping %s proxy; continuing test cleanup", dbType)
+			t.Errorf("timed out stopping %s proxy", dbType)
 		}
 	})
 

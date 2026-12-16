@@ -36,6 +36,7 @@
   - Each replayed record gets a new 8-char UUID ID.
   - The `SideEffects` field is initialized to an empty slice (not nil) on successful replays.
   - The delay is applied between requests in both sequential and concurrent modes.
+  - On transient transport errors when `retryCount > 0`, `replayOne` refreshes `result.StartedAt` before each retry attempt so DB side effects from failed earlier attempts fall outside the winning attempt's attribution window.
   - Historical sessions that do not have `BodyRef` continue to replay from inline `Request.Body`.
 
 ## 5. Dependencies

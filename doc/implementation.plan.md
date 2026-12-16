@@ -52,7 +52,7 @@ This document maps every package, source file, and key implementation pattern in
 | `runtime.go` | Shared runtime context for config path, loaded config, data directory, log directory, and flag-over-config precedence helpers |
 | `dbproxy.go` | Helper logic for record/replay DB proxy parsing, config fallback for capture and replay, hook startup, grouped side-effect fan-in, and flush-aware shutdown |
 | `record.go` | `shadiff record` command; resolves config-backed capture settings, starts HTTP reverse proxy plus DB hooks, wires DB-hook flushing into capture, and supports `--daemon` mode via self-re-exec |
-| `record_stop.go` | `shadiff record stop` subcommand; stops a daemon recording session by sending signals (SIGTERM/os.Interrupt), with graceful wait and force kill fallback; includes `findSession()` helper for ID/name resolution |
+| `record_stop.go` | `shadiff record stop` subcommand; stops a daemon recording session by sending signals (SIGTERM/CTRL_BREAK_EVENT), with graceful wait and force kill fallback; includes `findSession()` helper for ID/name resolution |
 | `record_status.go` | `shadiff record status` subcommand; lists all active recording sessions or shows detailed status for a specific session including PID, process liveness, record count, and uptime |
 | `replay.go` | `shadiff replay` command; resolves session, starts optional replay DB hooks, creates replay engine, executes replay, prints summary; also contains `resolveSession()` helper |
 | `diff.go` | `shadiff diff` command; creates diff engine, runs comparison, and renders either terminal output or JSON output |
@@ -66,7 +66,7 @@ This document maps every package, source file, and key implementation pattern in
 |------|-------------|
 | `pidfile.go` | PID file management; `WritePID`/`ReadPID`/`RemovePID`/`IsRunning`/`PIDFilePath` for daemon session tracking |
 | `process_unix.go` | Unix-specific process operations (build tag `!windows`); `Detach` (Setsid), `isProcessAlive` (signal 0), `SendStop` (SIGTERM), `ForceKill` (SIGKILL) |
-| `process_windows.go` | Windows-specific process operations (build tag `windows`); `Detach` (CREATE_NEW_PROCESS_GROUP), `isProcessAlive` (OpenProcess+GetExitCodeProcess), `SendStop` (os.Interrupt), `ForceKill` (Kill) |
+| `process_windows.go` | Windows-specific process operations (build tag `windows`); `Detach` (CREATE_NEW_PROCESS_GROUP), `isProcessAlive` (OpenProcess+GetExitCodeProcess), `SendStop` (GenerateConsoleCtrlEvent CTRL_BREAK_EVENT), `ForceKill` (Kill) |
 
 ### `internal/capture/` -- Traffic Capture
 

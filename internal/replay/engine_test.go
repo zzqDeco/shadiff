@@ -282,3 +282,121 @@ func TestEngineRun_FlushTimeoutDoesNotFailReplay(t *testing.T) {
 		t.Fatalf("unexpected replay results: %+v", results)
 	}
 }
+
+func TestEngineRun_AttributesSideEffectTimestampedDuringFlush(t *testing.T) {
+	store, session := newReplayStore(t)
+	original := &model.Record{
+		ID:        "orig-1",
+		SessionID: session.ID,
+		Sequence:  1,
+		Request: model.HTTPRequest{
+			Method: "GET",
+			Path:   "/hello",
+		},
+	}
+	if err := store.AppendRecord(session.ID, original); err != nil {
+		t.Fatalf("AppendRecord() error: %v", err)
+	}
+
+	sideEffects := make(chan model.SideEffect, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	engine := NewEngine(store, EngineConfig{
+		SessionID:    session.ID,
+		TargetURL:    server.URL,
+		SideEffectCh: sideEffects,
+		Flusher: fakeEngineFlusher{flush: func(ctx context.Context) error {
+			// Simulate tcpProxy.flushConn parsing bytes slightly after HTTP response completes.
+			time.Sleep(5 * time.Millisecond)
+			sideEffects <- model.NewSQLSideEffect("mysql", "SELECT flushed_after_http", time.Now().UnixMilli())
+			return nil
+		}},
+		FlushTimeout: 200 * time.Millisecond,
+	})
+
+	results, err := engine.Run()
+	if err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("len(results) = %d, want 1", len(results))
+	}
+	if len(results[0].Replayed.SideEffects) != 1 {
+		t.Fatalf("replayed sideEffects len = %d, want 1", len(results[0].Replayed.SideEffects))
+	}
+	if got := results[0].Replayed.SideEffects[0].SQL().Query; got != "SELECT flushed_after_http" {
+		t.Fatalf("side effect query = %q, want %q", got, "SELECT flushed_after_http")
+	}
+}
+
+func TestEngineRun_RetryScopesSideEffectsToWinningAttempt(t *testing.T) {
+	store, session := newReplayStore(t)
+	original := &model.Record{
+		ID:        "orig-1",
+		SessionID: session.ID,
+		Sequence:  1,
+		Request: model.HTTPRequest{
+			Method: "GET",
+			Path:   "/retry",
+		},
+	}
+	if err := store.AppendRecord(session.ID, original); err != nil {
+		t.Fatalf("AppendRecord() error: %v", err)
+	}
+
+	sideEffects := make(chan model.SideEffect, 4)
+	var (
+		mu       sync.Mutex
+		attempts int
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		attempts++
+		attempt := attempts
+		mu.Unlock()
+
+		if attempt == 1 {
+			sideEffects <- model.NewSQLSideEffect("mysql", "SELECT failed_attempt", time.Now().UnixMilli())
+			time.Sleep(5 * time.Millisecond)
+			hj, ok := w.(http.Hijacker)
+			if ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			return
+		}
+
+		time.Sleep(5 * time.Millisecond)
+		sideEffects <- model.NewSQLSideEffect("mysql", "SELECT winning_attempt", time.Now().UnixMilli())
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	engine := NewEngine(store, EngineConfig{
+		SessionID:    session.ID,
+		TargetURL:    server.URL,
+		RetryCount:   1,
+		SideEffectCh: sideEffects,
+	})
+
+	results, err := engine.Run()
+	if err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+	if len(results) != 1 || results[0].Error != nil {
+		t.Fatalf("unexpected replay results: %+v", results)
+	}
+	if len(results[0].Replayed.SideEffects) != 1 {
+		t.Fatalf("replayed sideEffects = %+v, want only winning attempt", results[0].Replayed.SideEffects)
+	}
+	if got := results[0].Replayed.SideEffects[0].SQL().Query; got != "SELECT winning_attempt" {
+		t.Fatalf("side effect query = %q, want %q", got, "SELECT winning_attempt")
+	}
+}

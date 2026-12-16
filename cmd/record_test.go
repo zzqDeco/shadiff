@@ -358,3 +358,86 @@ func TestRunRecordLoop_RecordsRequestAndCompletesSession(t *testing.T) {
 		t.Fatalf("recorded path = %q, want %q", records[0].Request.Path, "/hello")
 	}
 }
+
+func TestRunRecordLoop_FailsFastOnOccupiedPort(t *testing.T) {
+	withRuntimeConfig(t, nil)
+
+	oldRecordTarget := recordTarget
+	oldRecordListen := recordListen
+	oldRecordSession := recordSession
+	oldRecordDuration := recordDuration
+	oldRecordDaemon := recordDaemon
+	oldDaemonChild := daemonChild
+	t.Cleanup(func() {
+		recordTarget = oldRecordTarget
+		recordListen = oldRecordListen
+		recordSession = oldRecordSession
+		recordDuration = oldRecordDuration
+		recordDaemon = oldRecordDaemon
+		daemonChild = oldDaemonChild
+	})
+
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen() error: %v", err)
+	}
+	defer occupied.Close()
+
+	recordTarget = "http://127.0.0.1:8080"
+	recordListen = occupied.Addr().String()
+	recordSession = "occupied-port-case"
+	recordDuration = ""
+	recordDaemon = false
+	daemonChild = false
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- runRecordLoop(currentDataDir(), nil)
+	}()
+
+	select {
+	case err := <-errCh:
+		if err == nil {
+			t.Fatal("expected runRecordLoop() to fail when listen port is occupied")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("runRecordLoop() hung instead of failing fast on occupied port")
+	}
+
+	store := newStoreForRuntime(t)
+	sessions, err := store.List(nil)
+	if err != nil {
+		t.Fatalf("List() error: %v", err)
+	}
+	if len(sessions) != 0 {
+		t.Fatalf("expected 0 sessions created on bind failure, got %d", len(sessions))
+	}
+}
+
+func TestRunDaemonParent_RejectsInvalidDuration(t *testing.T) {
+	dataDir := withRuntimeConfig(t, nil)
+
+	oldRecordDuration := recordDuration
+	oldRecordTarget := recordTarget
+	t.Cleanup(func() {
+		recordDuration = oldRecordDuration
+		recordTarget = oldRecordTarget
+	})
+
+	recordTarget = "http://example.com"
+	for _, invalid := range []string{"not-a-duration", "0s", "-5s"} {
+		recordDuration = invalid
+		if err := runDaemonParent(newRecordTestCommand(), dataDir, nil); err == nil {
+			t.Fatalf("runDaemonParent(duration=%q) expected error, got nil", invalid)
+		}
+	}
+
+	store := newStoreForRuntime(t)
+	sessions, err := store.List(nil)
+	if err != nil {
+		t.Fatalf("List() error: %v", err)
+	}
+	if len(sessions) != 0 {
+		t.Fatalf("expected 0 sessions created on invalid duration, got %d", len(sessions))
+	}
+}

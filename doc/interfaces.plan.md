@@ -57,7 +57,7 @@ shadiff record stop -s a1b2c3d4
 |------|-------|---------|----------|-------------|
 | `--session` | `-s` | | Yes | Session name or ID |
 
-**Behavior**: Resolves the session by name or ID, reads the PID file from the session directory, and checks if the process is alive. Sends a stop signal (SIGTERM on Unix, os.Interrupt on Windows). Waits up to 10 seconds for graceful exit (polling every 500ms), then force kills if still alive. Cleans up stale PID files when the process is already dead.
+**Behavior**: Resolves the session by name or ID, reads the PID file from the session directory, and checks if the process is alive. Sends a stop signal (SIGTERM on Unix, CTRL_BREAK_EVENT on Windows). Waits up to 10 seconds for graceful exit (polling every 500ms), then force kills if still alive. Cleans up stale PID files when the process is already dead.
 
 ---
 

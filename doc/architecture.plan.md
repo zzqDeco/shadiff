@@ -468,7 +468,7 @@ When `shadiff record -D` is invoked:
   [1] Resolve session by name/ID
   [2] Read PID from {sessionDir}/pidfile
   [3] Check process liveness
-  [4] Send stop signal (SIGTERM / os.Interrupt)
+  [4] Send stop signal (SIGTERM / CTRL_BREAK_EVENT)
   [5] Poll for exit (up to 10s, every 500ms)
   [6] Force kill if still alive
   [7] Clean up PID file
@@ -477,7 +477,7 @@ When `shadiff record -D` is invoked:
 1. Resolve session by name or ID using `findSession()`.
 2. Read PID from `{sessionDir}/pidfile`.
 3. Check if the process is alive. If already dead, clean up stale PID file and update session status.
-4. Send stop signal (SIGTERM on Unix, os.Interrupt on Windows).
+4. Send stop signal (SIGTERM on Unix, CTRL_BREAK_EVENT on Windows).
 5. Wait up to 10 seconds for graceful shutdown (polling every 500ms).
 6. If still alive after timeout, force kill the process (SIGKILL on Unix, `proc.Kill()` on Windows).
 7. Clean up PID file and update session status to `completed`.

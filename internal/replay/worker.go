@@ -121,6 +121,7 @@ func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
 			err = buildErr
 			break
 		}
+		result.StartedAt = time.Now().UnixMilli()
 		resp, err = wp.client.Do(httpReq)
 		if err != nil && httpReq.Body != nil {
 			_ = httpReq.Body.Close()
