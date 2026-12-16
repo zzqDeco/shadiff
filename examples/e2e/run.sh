@@ -95,6 +95,9 @@ on_error() {
 
 choose_compose() {
   if docker compose version >/dev/null 2>&1; then
+    if [[ "${SHADIFF_E2E_BUILD_NETWORK:-}" == "host" ]]; then
+      export COMPOSE_BAKE="${COMPOSE_BAKE:-false}"
+    fi
     COMPOSE=(docker compose -f "${COMPOSE_FILE}" -p "${PROJECT_NAME}")
     return
   fi

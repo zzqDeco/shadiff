@@ -55,7 +55,7 @@ services:
     build:
       context: ../..
       dockerfile: examples/e2e/api/Dockerfile
-      network: host
+      network: ${SHADIFF_E2E_BUILD_NETWORK:-default}
       args:
         GOPROXY: ${SHADIFF_E2E_GOPROXY:-https://proxy.golang.org,direct}
     environment:
@@ -88,7 +88,7 @@ services:
     build:
       context: ../..
       dockerfile: examples/e2e/api/Dockerfile
-      network: host
+      network: ${SHADIFF_E2E_BUILD_NETWORK:-default}
       args:
         GOPROXY: ${SHADIFF_E2E_GOPROXY:-https://proxy.golang.org,direct}
     environment:
