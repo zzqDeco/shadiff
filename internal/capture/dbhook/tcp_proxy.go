@@ -23,8 +23,10 @@ type tcpProxy struct {
 	listener    net.Listener
 	sideEffects chan model.SideEffect
 	done        chan struct{}
+	stopOnce    sync.Once
 	wg          sync.WaitGroup
 	connsMu     sync.RWMutex
+	stopped     bool
 	activeConns map[*activeConn]struct{}
 }
 
@@ -113,12 +115,32 @@ func (p *tcpProxy) Flush(ctx context.Context) error {
 }
 
 func (p *tcpProxy) Stop() error {
-	close(p.done)
-	if p.listener != nil {
-		_ = p.listener.Close()
-	}
-	p.wg.Wait()
-	close(p.sideEffects)
+	p.stopOnce.Do(func() {
+		close(p.done)
+		if p.listener != nil {
+			_ = p.listener.Close()
+		}
+
+		p.connsMu.Lock()
+		p.stopped = true
+		conns := make([]*activeConn, 0, len(p.activeConns))
+		for conn := range p.activeConns {
+			conns = append(conns, conn)
+		}
+		p.connsMu.Unlock()
+
+		for _, conn := range conns {
+			if conn.client != nil {
+				_ = conn.client.Close()
+			}
+			if conn.server != nil {
+				_ = conn.server.Close()
+			}
+		}
+
+		p.wg.Wait()
+		close(p.sideEffects)
+	})
 	return nil
 }
 
@@ -138,7 +160,9 @@ func (p *tcpProxy) handleConn(clientConn net.Conn) {
 		flushCh: make(chan chan struct{}),
 		done:    make(chan struct{}),
 	}
-	p.registerConn(conn)
+	if !p.registerConn(conn) {
+		return
+	}
 	defer p.unregisterConn(conn)
 
 	parser := p.newParser()
@@ -148,6 +172,7 @@ func (p *tcpProxy) handleConn(clientConn net.Conn) {
 	go func() {
 		defer wg.Done()
 		_, _ = io.Copy(clientConn, serverConn)
+		_ = clientConn.Close()
 	}()
 
 	wg.Add(1)
@@ -155,6 +180,7 @@ func (p *tcpProxy) handleConn(clientConn net.Conn) {
 		defer wg.Done()
 		defer close(conn.done)
 		p.sniffClientToServer(conn, parser)
+		_ = serverConn.Close()
 	}()
 
 	wg.Wait()
@@ -164,6 +190,8 @@ func (p *tcpProxy) sniffClientToServer(conn *activeConn, parser protocolParser) 
 	buf := make([]byte, 64*1024)
 	for {
 		select {
+		case <-p.done:
+			return
 		case ack := <-conn.flushCh:
 			p.flushConn(conn, buf, parser)
 			close(ack)
@@ -191,6 +219,12 @@ func (p *tcpProxy) sniffClientToServer(conn *activeConn, parser protocolParser) 
 func (p *tcpProxy) flushConn(conn *activeConn, buf []byte, parser protocolParser) {
 	idleDeadline := time.Now().Add(hookFlushIdleWindow)
 	for {
+		select {
+		case <-p.done:
+			return
+		default:
+		}
+
 		remaining := time.Until(idleDeadline)
 		if remaining <= 0 {
 			return
@@ -224,10 +258,14 @@ func (p *tcpProxy) emit(effects []model.SideEffect) {
 	}
 }
 
-func (p *tcpProxy) registerConn(conn *activeConn) {
+func (p *tcpProxy) registerConn(conn *activeConn) bool {
 	p.connsMu.Lock()
 	defer p.connsMu.Unlock()
+	if p.stopped {
+		return false
+	}
 	p.activeConns[conn] = struct{}{}
+	return true
 }
 
 func (p *tcpProxy) unregisterConn(conn *activeConn) {

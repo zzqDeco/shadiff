@@ -37,9 +37,11 @@
 - Main functions:
   - `runRecord(cmd *cobra.Command, args []string) error`
     - Resolves `recordListen` through `effectiveString(...)`.
+    - Validates `--duration` via `parseRecordDuration(...)` before spawning daemon or foreground recording.
     - Resolves DB proxies through `resolveRecordDBProxies(...)`.
     - Dispatches to daemon parent or normal record loop.
   - `runDaemonParent(cobraCmd *cobra.Command, dataDir string, dbProxies []config.DBProxyConfig) error`
+    - Validates `--duration` before creating session state or spawning a child process.
     - Prunes old sessions.
     - Creates the daemon session up front.
     - Re-execs the current binary with `buildDaemonChildArgs(...)`.
@@ -49,11 +51,12 @@
     - Reconstructs the effective child CLI including `--config`, `--duration`, and all DB proxies.
   - `runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error`
     - Initializes logger and storage.
+    - Validates `--duration` and binds the HTTP listener synchronously via `net.Listen("tcp", recordListen)` so address/port conflicts fail fast without leaving orphan recording sessions.
     - Creates or loads the session depending on daemon child mode.
     - Starts DB hooks through `startDBHooks(...)`.
     - Builds `capture.NewProxy(...)` with `MaxBodySize`, `ExcludePathPrefixes`, and DB-hook flush wiring.
-    - Runs the HTTP server until signal or timeout.
-    - Finalizes the session with `SessionCompleted`, `RecordCount`, and cleared PID.
+    - Runs `server.Serve(listener)` until signal, duration timeout, or unexpected server error (propagated via channel and returned after cleanup).
+    - Unregisters signal handlers via `defer signal.Stop(sigCh)` and finalizes the session with `SessionCompleted`, `RecordCount`, and cleared PID.
 - Shutdown behavior:
   - Uses `context.WithTimeout` for bounded recording duration.
   - Uses a 5-second graceful `server.Shutdown(...)`.

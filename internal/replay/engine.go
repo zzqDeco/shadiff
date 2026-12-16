@@ -129,7 +129,12 @@ func (e *Engine) executeSequentialWithSideEffects(records []model.Record) []Repl
 	for i, rec := range records {
 		result := e.pool.replayOne(rec)
 		e.flushSideEffects()
-		result.Replayed.SideEffects = e.takeSideEffectsWindow(result.StartedAt, result.FinishedAt)
+		windowEnd := time.Now().UnixMilli()
+		if result.FinishedAt > windowEnd {
+			windowEnd = result.FinishedAt
+		}
+		result.FinishedAt = windowEnd
+		result.Replayed.SideEffects = e.takeSideEffectsWindow(result.StartedAt, windowEnd)
 		results[i] = result
 		if e.delay > 0 && i < len(records)-1 {
 			time.Sleep(e.delay)

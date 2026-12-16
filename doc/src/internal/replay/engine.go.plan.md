@@ -31,7 +31,7 @@
     6. Returns all `ReplayResult` entries.
 - Key behaviors:
   - Replay failures are still materialized as replay records with `Error` populated so downstream diff can report the actual failure rather than a missing replay record.
-  - When replay DB side-effect capture is enabled, each replay result records request start and finish timestamps; the engine flushes the hook group after `replayOne()` and before it attaches only the side effects whose timestamps fall within that window.
+  - When replay DB side-effect capture is enabled, each replay result records request start and finish timestamps; the engine flushes the hook group after `replayOne()`, updates the window right boundary after the flush completes so side effects parsed during the flush barrier remain inside the window, and attaches only the side effects whose timestamps fall within `[StartedAt, windowEnd]`.
   - Side effects that arrive outside any replay request window are logged as replay orphans and dropped instead of leaking into later replay records.
   - Errors during individual record persistence are logged but do not abort the replay.
   - Console output is printed directly via `fmt.Printf` for user feedback.

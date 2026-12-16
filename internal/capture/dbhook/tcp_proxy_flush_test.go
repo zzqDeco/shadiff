@@ -170,6 +170,71 @@ func TestTCPProxyFlush_ForwardsMalformedTrafficWithoutSideEffect(t *testing.T) {
 	waitForHandleConn(t, handleDone)
 }
 
+func TestTCPProxyStop_ClosesActivePersistentConnectionsAndIsIdempotent(t *testing.T) {
+	serverRelease := make(chan struct{})
+	defer close(serverRelease)
+
+	targetListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen() error: %v", err)
+	}
+	defer targetListener.Close()
+
+	go func() {
+		conn, err := targetListener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buf := make([]byte, 64)
+		_, _ = conn.Read(buf)
+		<-serverRelease
+	}()
+
+	proxy := newTCPProxy("test", "127.0.0.1:0", targetListener.Addr().String(), func() protocolParser {
+		return &testProtocolParser{emit: true}
+	})
+	if err := proxy.Start(context.Background()); err != nil {
+		t.Fatalf("Start() error: %v", err)
+	}
+
+	clientConn, err := net.DialTimeout("tcp", proxy.listener.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatalf("DialTimeout() error: %v", err)
+	}
+	defer clientConn.Close()
+
+	waitForActiveTCPProxyConn(t, proxy)
+	if _, err := clientConn.Write([]byte("SELECT 1")); err != nil {
+		t.Fatalf("Write() error: %v", err)
+	}
+	effect := waitForSideEffect(t, proxy.SideEffects())
+	if effect.SQL().Query != "SELECT 1" {
+		t.Fatalf("side effect query = %q, want %q", effect.SQL().Query, "SELECT 1")
+	}
+
+	// Keep clientConn and target server open (simulating a persistent DB pool)
+	// and verify Stop() terminates promptly instead of deadlocking.
+	stopDone := make(chan error, 1)
+	go func() {
+		stopDone <- proxy.Stop()
+	}()
+
+	select {
+	case err := <-stopDone:
+		if err != nil {
+			t.Fatalf("Stop() error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Stop() deadlocked while persistent DB connection was still open")
+	}
+
+	// Second Stop() call must be idempotent and not panic.
+	if err := proxy.Stop(); err != nil {
+		t.Fatalf("second Stop() error: %v", err)
+	}
+}
+
 func waitForActiveTCPProxyConn(t *testing.T, proxy *tcpProxy) {
 	t.Helper()
 	deadline := time.After(time.Second)

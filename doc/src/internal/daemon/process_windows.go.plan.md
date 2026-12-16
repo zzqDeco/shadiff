@@ -27,12 +27,12 @@
   - opens the process with `PROCESS_QUERY_LIMITED_INFORMATION`
   - calls `GetExitCodeProcess`
   - treats `STILL_ACTIVE` as running
-- `SendStop(pid int)` signals `os.Interrupt`.
+- `SendStop(pid int)` validates `pid > 0` and calls Win32 `GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, uint32(pid))` to signal the process group created via `CREATE_NEW_PROCESS_GROUP`.
 - `ForceKill(pid int)` calls `proc.Kill()`.
 
 ## 5. Dependencies
 - External:
-  - Standard library `os`, `os/exec`, `syscall`, `unsafe`
+  - Standard library `fmt`, `os`, `os/exec`, `syscall`, `unsafe`
 
 ## 6. Change Impact
 - Windows daemon status, graceful stop, and force kill behavior all depend on this file.
