@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -154,5 +155,41 @@ func TestWorkerPool_BoundsResponseBodyPreviewWhilePreservingBodyLen(t *testing.T
 	}
 	if result.Replayed.Response.BodyLen != int64(len(fullBody)) {
 		t.Fatalf("response BodyLen = %d, want %d", result.Replayed.Response.BodyLen, len(fullBody))
+	}
+}
+
+func TestWorkerPool_DoesNotFollowRedirectsAndPreservesSessionID(t *testing.T) {
+	followed := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirected" {
+			followed = true
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("followed"))
+			return
+		}
+		w.Header().Set("Location", "/redirected")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer server.Close()
+
+	rec := makeReplayRecord()
+	rec.SessionID = "sess-redirect"
+
+	wp := NewWorkerPool(nil, 1, 0, 0, TransformConfig{TargetBaseURL: server.URL})
+	result := wp.replayOne(rec)
+	if result.Error != nil {
+		t.Fatalf("replayOne() error = %v", result.Error)
+	}
+	if followed {
+		t.Fatal("worker pool followed redirect; expected 302 response to be captured verbatim")
+	}
+	if result.Replayed.Response.StatusCode != http.StatusFound {
+		t.Fatalf("status = %d, want %d", result.Replayed.Response.StatusCode, http.StatusFound)
+	}
+	if got := result.Replayed.Response.Headers["Location"]; len(got) != 1 || got[0] != "/redirected" {
+		t.Fatalf("Location header = %v, want [/redirected]", got)
+	}
+	if result.Replayed.SessionID != "sess-redirect" {
+		t.Fatalf("Replayed.SessionID = %q, want %q", result.Replayed.SessionID, "sess-redirect")
 	}
 }

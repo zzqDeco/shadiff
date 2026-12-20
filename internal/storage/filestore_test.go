@@ -539,6 +539,41 @@ func TestListReplayRecords_NoFile(t *testing.T) {
 	}
 }
 
+func TestReplaceReplayRecords_OverwritesAtomically(t *testing.T) {
+	fs := newTestStore(t)
+	sess := makeSession("replace-replay", model.SessionRecording)
+	if err := fs.Create(sess); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := fs.AppendReplayRecord(sess.ID, makeRecord("old-1", 1)); err != nil {
+		t.Fatalf("AppendReplayRecord old-1: %v", err)
+	}
+	if err := fs.AppendReplayRecord(sess.ID, makeRecord("old-2", 2)); err != nil {
+		t.Fatalf("AppendReplayRecord old-2: %v", err)
+	}
+
+	replacement := []model.Record{
+		*makeRecord("new-1", 1),
+	}
+	replacement[0].SessionID = sess.ID
+	if err := fs.ReplaceReplayRecords(sess.ID, replacement); err != nil {
+		t.Fatalf("ReplaceReplayRecords: %v", err)
+	}
+
+	got, err := fs.ListReplayRecords(sess.ID)
+	if err != nil {
+		t.Fatalf("ListReplayRecords: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "new-1" || got[0].SessionID != sess.ID {
+		t.Fatalf("ListReplayRecords() = %+v, want single record new-1", got)
+	}
+
+	if err := fs.ReplaceReplayRecords("../invalid", replacement); err == nil {
+		t.Fatal("expected invalid session ID error")
+	}
+}
+
 // ===================== DiffResult Tests =====================
 
 func TestSaveAndLoadResults(t *testing.T) {

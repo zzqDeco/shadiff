@@ -202,6 +202,21 @@ func (p *Proxy) director(req *http.Request) {
 	req.URL.Scheme = p.target.Scheme
 	req.URL.Host = p.target.Host
 	req.Host = p.target.Host
+	if p.target.Path != "" && p.target.Path != "/" {
+		req.URL.Path = joinProxyPath(p.target.Path, req.URL.Path)
+		if req.URL.RawPath != "" || p.target.RawPath != "" {
+			req.URL.RawPath = joinProxyPath(p.target.EscapedPath(), req.URL.EscapedPath())
+		}
+	}
+}
+
+func joinProxyPath(basePath, reqPath string) string {
+	trimmedBase := strings.TrimRight(basePath, "/")
+	trimmedReq := strings.TrimLeft(reqPath, "/")
+	if trimmedReq == "" {
+		return trimmedBase + "/"
+	}
+	return trimmedBase + "/" + trimmedReq
 }
 
 // responseRecorder is a ResponseWriter wrapper that captures response content

@@ -391,3 +391,108 @@ func TestRedisHook_StartStopLifecycle(t *testing.T) {
 		t.Fatalf("Stop() error: %v", err)
 	}
 }
+
+func TestTCPProxy_FlushRunsConcurrentlyAcrossConnections(t *testing.T) {
+	targetListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen() error: %v", err)
+	}
+	defer targetListener.Close()
+
+	go func() {
+		for {
+			conn, acceptErr := targetListener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = io.Copy(io.Discard, c)
+			}(conn)
+		}
+	}()
+
+	hook := NewMySQLHook("127.0.0.1:0", targetListener.Addr().String())
+	if err := hook.Start(context.Background()); err != nil {
+		t.Fatalf("Start() error: %v", err)
+	}
+	defer func() {
+		if err := hook.Stop(); err != nil {
+			t.Errorf("Stop() error: %v", err)
+		}
+	}()
+
+	const connCount = 25
+	clients := make([]net.Conn, 0, connCount)
+	defer func() {
+		for _, c := range clients {
+			_ = c.Close()
+		}
+	}()
+
+	for i := 0; i < connCount; i++ {
+		c, dialErr := net.DialTimeout("tcp", hook.listener.Addr().String(), time.Second)
+		if dialErr != nil {
+			t.Fatalf("Dial(%d) error: %v", i, dialErr)
+		}
+		clients = append(clients, c)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for len(hook.snapshotActiveConns()) < connCount {
+		if time.Now().After(deadline) {
+			t.Fatalf("active conns = %d, want %d", len(hook.snapshotActiveConns()), connCount)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Sequential flush of 25 idle conns would require >= 250ms; parallel flush completes well within 180ms.
+	flushCtx, cancel := context.WithTimeout(context.Background(), 180*time.Millisecond)
+	defer cancel()
+	if err := hook.Flush(flushCtx); err != nil {
+		t.Fatalf("Flush() error = %v, want parallel flush within timeout", err)
+	}
+}
+
+type slowFlushHook struct {
+	delay time.Duration
+	ch    chan model.SideEffect
+}
+
+func (h *slowFlushHook) Start(context.Context) error          { return nil }
+func (h *slowFlushHook) Stop() error                          { close(h.ch); return nil }
+func (h *slowFlushHook) SideEffects() <-chan model.SideEffect { return h.ch }
+func (h *slowFlushHook) Type() string                         { return "mysql" }
+func (h *slowFlushHook) Flush(ctx context.Context) error {
+	timer := time.NewTimer(h.delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestGroupFlush_RunsHooksConcurrently(t *testing.T) {
+	hooks := make([]DBHook, 0, 4)
+	for i := 0; i < 4; i++ {
+		hooks = append(hooks, &slowFlushHook{
+			delay: 40 * time.Millisecond,
+			ch:    make(chan model.SideEffect, 1),
+		})
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sink := make(chan model.SideEffect, 8)
+	group := NewGroup(ctx, hooks, sink)
+	defer func() { _ = group.Stop() }()
+
+	// Sequential would take >= 160ms; parallel should finish well under 130ms.
+	flushCtx, flushCancel := context.WithTimeout(context.Background(), 130*time.Millisecond)
+	defer flushCancel()
+	if err := group.Flush(flushCtx); err != nil {
+		t.Fatalf("Group.Flush() error = %v, want concurrent flush", err)
+	}
+}

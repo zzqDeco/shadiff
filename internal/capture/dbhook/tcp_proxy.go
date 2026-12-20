@@ -94,24 +94,52 @@ func (p *tcpProxy) Start(ctx context.Context) error {
 }
 
 func (p *tcpProxy) Flush(ctx context.Context) error {
-	for _, conn := range p.snapshotActiveConns() {
-		ack := make(chan struct{})
-		select {
-		case conn.flushCh <- ack:
-		case <-conn.done:
-			continue
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-
-		select {
-		case <-ack:
-		case <-conn.done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	conns := p.snapshotActiveConns()
+	if len(conns) == 0 {
+		return nil
 	}
-	return nil
+
+	var (
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		firstErr error
+	)
+	recordErr := func(err error) {
+		if err == nil {
+			return
+		}
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		errMu.Unlock()
+	}
+
+	for _, conn := range conns {
+		wg.Add(1)
+		go func(c *activeConn) {
+			defer wg.Done()
+			ack := make(chan struct{})
+			select {
+			case c.flushCh <- ack:
+			case <-c.done:
+				return
+			case <-ctx.Done():
+				recordErr(ctx.Err())
+				return
+			}
+
+			select {
+			case <-ack:
+			case <-c.done:
+			case <-ctx.Done():
+				recordErr(ctx.Err())
+			}
+		}(conn)
+	}
+
+	wg.Wait()
+	return firstErr
 }
 
 func (p *tcpProxy) Stop() error {

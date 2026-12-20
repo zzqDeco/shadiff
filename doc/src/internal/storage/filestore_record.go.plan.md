@@ -16,7 +16,7 @@
 - Output results: JSONL files named `records.jsonl` and `replay-records.jsonl`.
 
 ## 4. Key Implementation Details
-- `AppendRecord()` writes to `records.jsonl`; `AppendReplayRecord()` writes to `replay-records.jsonl`.
+- `AppendRecord()` writes to `records.jsonl`; `AppendReplayRecord()` appends to `replay-records.jsonl`; `ReplaceReplayRecords()` atomically replaces `replay-records.jsonl` via a temp file and `os.Rename`.
 - Both read and write paths validate `sessionID` via `sessionDir()`.
 - JSONL lines are appended under the `FileStore` write lock.
 - `listRecords()` returns `nil, nil` when the JSONL file is missing.

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"shadiff/internal/model"
 )
@@ -26,13 +28,15 @@ func Transform(req model.HTTPRequest, cfg TransformConfig) *http.Request {
 
 // TransformWithBody transforms a recorded request and injects the provided body reader.
 func TransformWithBody(req model.HTTPRequest, cfg TransformConfig, body io.ReadCloser, contentLength int64) *http.Request {
-	// Build full URL
-	urlStr := cfg.TargetBaseURL + req.Path
-	if req.Query != "" {
-		urlStr += "?" + req.Query
+	targetURL, err := buildTargetURL(cfg.TargetBaseURL, req.Path, req.Query)
+	if err != nil {
+		if body != nil {
+			_ = body.Close()
+		}
+		return nil
 	}
 
-	httpReq, err := http.NewRequest(req.Method, urlStr, nil)
+	httpReq, err := http.NewRequest(req.Method, targetURL, nil)
 	if err != nil {
 		if body != nil {
 			_ = body.Close()
@@ -68,4 +72,30 @@ func TransformWithBody(req model.HTTPRequest, cfg TransformConfig, body io.ReadC
 	httpReq.Header.Del("X-Forwarded-Proto")
 
 	return httpReq
+}
+
+func buildTargetURL(baseURLStr, reqPath, reqQuery string) (string, error) {
+	baseURL, err := url.Parse(baseURLStr)
+	if err != nil {
+		return "", err
+	}
+	target := *baseURL
+	target.Path = joinURLPath(baseURL.Path, reqPath)
+	target.RawPath = ""
+	if reqQuery != "" {
+		target.RawQuery = reqQuery
+	}
+	return target.String(), nil
+}
+
+func joinURLPath(basePath, reqPath string) string {
+	trimmedBase := strings.TrimRight(basePath, "/")
+	trimmedReq := strings.TrimLeft(reqPath, "/")
+	if trimmedReq == "" {
+		if trimmedBase == "" {
+			return "/"
+		}
+		return trimmedBase + "/"
+	}
+	return trimmedBase + "/" + trimmedReq
 }

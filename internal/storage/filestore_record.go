@@ -23,6 +23,60 @@ func (fs *FileStore) AppendReplayRecord(sessionID string, record *model.Record) 
 	return fs.appendRecord(sessionID, "replay-records.jsonl", record)
 }
 
+// ReplaceReplayRecords atomically replaces replay-records.jsonl for a session.
+func (fs *FileStore) ReplaceReplayRecords(sessionID string, records []model.Record) error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+
+	dir, err := fs.sessionDir(sessionID)
+	if err != nil {
+		return err
+	}
+
+	tmpFile, err := os.CreateTemp(dir, "replay-records-*.jsonl.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp replay-records.jsonl: %w", err)
+	}
+	tmpName := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	writer := bufio.NewWriter(tmpFile)
+	for i := range records {
+		data, err := json.Marshal(&records[i])
+		if err != nil {
+			_ = tmpFile.Close()
+			return fmt.Errorf("marshal replay record: %w", err)
+		}
+		data = append(data, '\n')
+		if _, err := writer.Write(data); err != nil {
+			_ = tmpFile.Close()
+			return fmt.Errorf("write replay record: %w", err)
+		}
+	}
+	if err := writer.Flush(); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("flush replay-records.jsonl: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("close temp replay-records.jsonl: %w", err)
+	}
+	if err := os.Chmod(tmpName, 0644); err != nil {
+		return fmt.Errorf("chmod temp replay-records.jsonl: %w", err)
+	}
+
+	targetPath := filepath.Join(dir, "replay-records.jsonl")
+	if err := os.Rename(tmpName, targetPath); err != nil {
+		return fmt.Errorf("replace replay-records.jsonl: %w", err)
+	}
+	cleanup = false
+	return nil
+}
+
 func (fs *FileStore) appendRecord(sessionID, filename string, record *model.Record) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()

@@ -40,7 +40,7 @@
 - Key behaviors:
   - The factory pattern centralizes hook creation, making it easy to add new database types by registering one constructor.
   - The `DBHook` interface decouples the capture pipeline from database-specific protocol parsing logic.
-  - `Group.Flush(ctx)` first calls `Flush(ctx)` on every hook, then waits until forwarded side effects have reached the shared sink channel.
+  - `Group.Flush(ctx)` calls `Flush(ctx)` concurrently across all hooks via `sync.WaitGroup`, then waits concurrently across all forwarders until forwarded side effects have reached the shared sink channel.
   - Forwarder drain uses a barrier handshake rather than only checking channel length. `WaitDrained(ctx)` sends a barrier through the forwarder goroutine and waits for the acknowledgement, preventing an early return when a side effect has already been consumed from the source channel but has not yet been delivered to the sink.
 
 ## 5. Dependencies

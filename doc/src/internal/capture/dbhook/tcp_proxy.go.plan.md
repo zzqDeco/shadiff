@@ -19,7 +19,7 @@
 - `protocolParser` exposes `Feed([]byte) []model.SideEffect` so protocol implementations can be stream-oriented.
 - `tcpProxy` implements the `DBHook` lifecycle methods used by embedded hook structs.
 - Client-to-server bytes are always forwarded before parser output is emitted; malformed parser input does not block traffic.
-- `Flush(ctx)` sends per-connection barriers and drains readable client bytes until an idle window expires.
+- `Flush(ctx)` fans out per-connection barriers concurrently across all active connections with `sync.WaitGroup` and drains readable client bytes until an idle window expires, returning the first context error if any connection times out.
 - `Stop()` is idempotent via `sync.Once`, marks the proxy stopped under `connsMu` so late connections abort immediately, closes all active client/server sockets to prevent deadlocks on persistent connection pools, waits for goroutines to finish, and closes the side-effect channel.
 - Unidirectional teardown in `handleConn` closes the peer socket so half-open connections do not leak goroutines.
 - Flush and lifecycle tests cover active connection delivery, context timeout while waiting for ack, closed-connection skipping, transparent forwarding when a parser emits no side effect, and prompt/idempotent shutdown with persistent open connections.

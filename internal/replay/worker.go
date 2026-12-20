@@ -2,6 +2,7 @@ package replay
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,6 +33,9 @@ func NewWorkerPool(store *storage.FileStore, concurrency int, timeout time.Durat
 		retryCount:  retryCount,
 		client: &http.Client{
 			Timeout: timeout,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 		transform: transform,
 		store:     store,
@@ -55,14 +59,27 @@ type ReplayResult struct {
 
 // Execute replays a batch of records concurrently
 func (wp *WorkerPool) Execute(records []model.Record, delay time.Duration) []ReplayResult {
+	return wp.ExecuteContext(context.Background(), records, delay)
+}
+
+// ExecuteContext replays a batch of records concurrently until completion or ctx cancellation.
+func (wp *WorkerPool) ExecuteContext(ctx context.Context, records []model.Record, delay time.Duration) []ReplayResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	results := make([]ReplayResult, len(records))
 
 	if wp.concurrency <= 1 {
 		// Sequential replay
 		for i, rec := range records {
-			results[i] = wp.replayOne(rec)
+			if ctx.Err() != nil {
+				break
+			}
+			results[i] = wp.replayOneContext(ctx, rec)
 			if delay > 0 && i < len(records)-1 {
-				time.Sleep(delay)
+				if !sleepWithContext(ctx, delay) {
+					break
+				}
 			}
 		}
 		return results
@@ -77,16 +94,27 @@ func (wp *WorkerPool) Execute(records []model.Record, delay time.Duration) []Rep
 		go func() {
 			defer wg.Done()
 			for idx := range jobs {
-				results[idx] = wp.replayOne(records[idx])
+				if ctx.Err() != nil {
+					return
+				}
+				results[idx] = wp.replayOneContext(ctx, records[idx])
 				if delay > 0 {
-					time.Sleep(delay)
+					if !sleepWithContext(ctx, delay) {
+						return
+					}
 				}
 			}
 		}()
 	}
 
 	for i := range records {
-		jobs <- i
+		select {
+		case jobs <- i:
+		case <-ctx.Done():
+			close(jobs)
+			wg.Wait()
+			return results
+		}
 	}
 	close(jobs)
 	wg.Wait()
@@ -94,8 +122,30 @@ func (wp *WorkerPool) Execute(records []model.Record, delay time.Duration) []Rep
 	return results
 }
 
+func sleepWithContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 // replayOne replays a single record
 func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
+	return wp.replayOneContext(context.Background(), original)
+}
+
+// replayOneContext replays a single record bound to ctx.
+func (wp *WorkerPool) replayOneContext(ctx context.Context, original model.Record) ReplayResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	result := ReplayResult{Original: original}
 
 	startTime := time.Now()
@@ -109,6 +159,7 @@ func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
 		result.FinishedAt = time.Now().UnixMilli()
 		result.Replayed = model.Record{
 			ID:          uuid.New().String()[:8],
+			SessionID:   original.SessionID,
 			Sequence:    original.Sequence,
 			Request:     original.Request,
 			SideEffects: []model.SideEffect{},
@@ -118,18 +169,18 @@ func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
 		return result
 	}
 
-	resp, err := wp.client.Do(httpReq)
+	resp, err := wp.client.Do(httpReq.WithContext(ctx))
 	if err != nil && httpReq.Body != nil {
 		_ = httpReq.Body.Close()
 	}
-	for attempt := 0; err != nil && attempt < wp.retryCount; attempt++ {
+	for attempt := 0; err != nil && attempt < wp.retryCount && ctx.Err() == nil; attempt++ {
 		httpReq, buildErr := wp.buildReplayRequest(original)
 		if buildErr != nil {
 			err = buildErr
 			break
 		}
 		result.StartedAt = time.Now().UnixMilli()
-		resp, err = wp.client.Do(httpReq)
+		resp, err = wp.client.Do(httpReq.WithContext(ctx))
 		if err != nil && httpReq.Body != nil {
 			_ = httpReq.Body.Close()
 		}
@@ -141,6 +192,7 @@ func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
 		result.Error = fmt.Errorf("request failed: %w", err)
 		result.Replayed = model.Record{
 			ID:          uuid.New().String()[:8],
+			SessionID:   original.SessionID,
 			Sequence:    original.Sequence,
 			Request:     original.Request,
 			SideEffects: []model.SideEffect{},
@@ -158,9 +210,10 @@ func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
 		result.Error = fmt.Errorf("read response body: %w", err)
 		result.FinishedAt = time.Now().UnixMilli()
 		result.Replayed = model.Record{
-			ID:       uuid.New().String()[:8],
-			Sequence: original.Sequence,
-			Request:  original.Request,
+			ID:        uuid.New().String()[:8],
+			SessionID: original.SessionID,
+			Sequence:  original.Sequence,
+			Request:   original.Request,
 			Response: model.HTTPResponse{
 				StatusCode: resp.StatusCode,
 				Headers:    cloneHTTPHeaders(resp.Header),
@@ -175,9 +228,10 @@ func (wp *WorkerPool) replayOne(original model.Record) ReplayResult {
 	result.FinishedAt = time.Now().UnixMilli()
 
 	result.Replayed = model.Record{
-		ID:       uuid.New().String()[:8],
-		Sequence: original.Sequence,
-		Request:  original.Request,
+		ID:        uuid.New().String()[:8],
+		SessionID: original.SessionID,
+		Sequence:  original.Sequence,
+		Request:   original.Request,
 		Response: model.HTTPResponse{
 			StatusCode: resp.StatusCode,
 			Headers:    cloneHTTPHeaders(resp.Header),

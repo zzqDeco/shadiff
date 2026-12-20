@@ -40,7 +40,7 @@
   - Each request gets a monotonically increasing sequence number via `atomic.Int64`.
   - Record IDs are the first 8 characters of a UUID v4.
   - `responseRecorder` uses a `wroteHeader` flag to ensure `WriteHeader` is called at most once on the underlying writer, preventing double-write panics.
-  - Request headers and path metadata are snapshotted before proxying to avoid later mutation by the reverse proxy path rewrite.
+  - Request headers and path metadata are snapshotted before proxying to avoid later mutation by the reverse proxy path rewrite; when `targetURL` includes a base path prefix, `director` joins it cleanly onto the forwarded request path.
   - Headers are deep-copied via the unexported `cloneHeaders` helper to avoid mutation after capture.
   - Duration is measured in milliseconds from just before proxying to just after.
 
