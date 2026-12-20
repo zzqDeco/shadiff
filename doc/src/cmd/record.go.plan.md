@@ -36,22 +36,22 @@
   - `runDaemonParentFn` and `runRecordLoopFn` allow branch selection to be tested without spawning real child processes.
 - Main functions:
   - `runRecord(cmd *cobra.Command, args []string) error`
-    - Resolves `recordListen` through `effectiveString(...)`.
+    - Resolves local `listenAddr` through `effectiveString(...)` without mutating package-global `recordListen`.
     - Validates `--duration` via `parseRecordDuration(...)` before spawning daemon or foreground recording.
     - Resolves DB proxies through `resolveRecordDBProxies(...)`.
     - Dispatches to daemon parent or normal record loop.
-  - `runDaemonParent(cobraCmd *cobra.Command, dataDir string, dbProxies []config.DBProxyConfig) error`
+  - `runDaemonParent(cobraCmd *cobra.Command, dataDir, listenAddr string, dbProxies []config.DBProxyConfig) error`
     - Validates `--duration` before creating session state or spawning a child process.
     - Prunes old sessions.
     - Creates the daemon session up front.
     - Re-execs the current binary with `buildDaemonChildArgs(...)`.
     - Redirects child stdout/stderr to `{sessionDir}/daemon.log`.
     - Writes PID metadata for `record status` / `record stop`.
-  - `buildDaemonChildArgs(sessionID string, dbProxies []config.DBProxyConfig) []string`
+  - `buildDaemonChildArgs(sessionID, listenAddr string, dbProxies []config.DBProxyConfig) []string`
     - Reconstructs the effective child CLI including `--config`, `--duration`, and all DB proxies.
-  - `runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error`
+  - `runRecordLoop(dataDir, listenAddr string, dbProxies []config.DBProxyConfig) error`
     - Initializes logger and storage.
-    - Validates `--duration` and binds the HTTP listener synchronously via `net.Listen("tcp", recordListen)` so address/port conflicts fail fast without leaving orphan recording sessions.
+    - Validates `--duration` and binds the HTTP listener synchronously via `net.Listen("tcp", listenAddr)` so address/port conflicts fail fast without leaving orphan recording sessions.
     - Creates or loads the session depending on daemon child mode.
     - Starts DB hooks through `startDBHooks(...)`.
     - Builds `capture.NewProxy(...)` with `MaxBodySize`, `ExcludePathPrefixes`, and DB-hook flush wiring.

@@ -40,7 +40,7 @@ func TestBuildDaemonChildArgs(t *testing.T) {
 	recordDuration = "5m"
 	runtimeCtx = &appRuntime{ConfigPath: cfgFile}
 
-	args := buildDaemonChildArgs("sess-123", []config.DBProxyConfig{
+	args := buildDaemonChildArgs("sess-123", ":19090", []config.DBProxyConfig{
 		{Type: "mysql", ListenAddr: ":13306", TargetAddr: "127.0.0.1:3306"},
 	})
 
@@ -112,13 +112,15 @@ func TestRunRecord_UsesConfigWhenFlagsUnset(t *testing.T) {
 	recordDaemon = false
 
 	var gotDataDir string
+	var gotListen string
 	var gotProxies []config.DBProxyConfig
-	runDaemonParentFn = func(*cobra.Command, string, []config.DBProxyConfig) error {
+	runDaemonParentFn = func(*cobra.Command, string, string, []config.DBProxyConfig) error {
 		t.Fatal("runDaemonParentFn should not be called")
 		return nil
 	}
-	runRecordLoopFn = func(dataDir string, dbProxies []config.DBProxyConfig) error {
+	runRecordLoopFn = func(dataDir, listenAddr string, dbProxies []config.DBProxyConfig) error {
 		gotDataDir = dataDir
+		gotListen = listenAddr
 		gotProxies = append([]config.DBProxyConfig(nil), dbProxies...)
 		return nil
 	}
@@ -127,8 +129,11 @@ func TestRunRecord_UsesConfigWhenFlagsUnset(t *testing.T) {
 		t.Fatalf("runRecord() error: %v", err)
 	}
 
-	if recordListen != "127.0.0.1:19090" {
-		t.Fatalf("recordListen = %q, want %q", recordListen, "127.0.0.1:19090")
+	if gotListen != "127.0.0.1:19090" {
+		t.Fatalf("listenAddr = %q, want %q", gotListen, "127.0.0.1:19090")
+	}
+	if recordListen != ":18080" {
+		t.Fatalf("recordListen global mutated to %q, want unchanged %q", recordListen, ":18080")
 	}
 	if gotDataDir != currentDataDir() {
 		t.Fatalf("dataDir = %q, want %q", gotDataDir, currentDataDir())
@@ -178,19 +183,25 @@ func TestRunRecord_PrefersFlagsOverConfigAndUsesDaemonBranch(t *testing.T) {
 	recordDBProxy = []string{"postgres://:15432->127.0.0.1:5432"}
 
 	var gotDataDir string
+	var gotListen string
 	var gotProxies []config.DBProxyConfig
-	runDaemonParentFn = func(_ *cobra.Command, dataDirArg string, dbProxies []config.DBProxyConfig) error {
+	runDaemonParentFn = func(_ *cobra.Command, dataDirArg, listenAddr string, dbProxies []config.DBProxyConfig) error {
 		gotDataDir = dataDirArg
+		gotListen = listenAddr
 		gotProxies = append([]config.DBProxyConfig(nil), dbProxies...)
 		return nil
 	}
-	runRecordLoopFn = func(string, []config.DBProxyConfig) error {
+	runRecordLoopFn = func(string, string, []config.DBProxyConfig) error {
 		t.Fatal("runRecordLoopFn should not be called")
 		return nil
 	}
 
 	if err := runRecord(cmd, nil); err != nil {
 		t.Fatalf("runRecord() error: %v", err)
+	}
+
+	if gotListen != "127.0.0.1:29090" {
+		t.Fatalf("listenAddr = %q, want %q", gotListen, "127.0.0.1:29090")
 	}
 
 	if gotDataDir != dataDir {
@@ -234,7 +245,7 @@ func TestRunDaemonParent_CreatesSessionAndPIDFile(t *testing.T) {
 		return exec.Command("sh", "-c", "exit 0")
 	}
 
-	if err := runDaemonParent(newRecordTestCommand(), dataDir, nil); err != nil {
+	if err := runDaemonParent(newRecordTestCommand(), dataDir, recordListen, nil); err != nil {
 		t.Fatalf("runDaemonParent() error: %v", err)
 	}
 
@@ -304,7 +315,7 @@ func TestRunRecordLoop_RecordsRequestAndCompletesSession(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- runRecordLoop(currentDataDir(), nil)
+		errCh <- runRecordLoop(currentDataDir(), recordListen, nil)
 	}()
 
 	proxyURL := "http://" + recordListen + "/hello"
@@ -392,7 +403,7 @@ func TestRunRecordLoop_FailsFastOnOccupiedPort(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- runRecordLoop(currentDataDir(), nil)
+		errCh <- runRecordLoop(currentDataDir(), recordListen, nil)
 	}()
 
 	select {
@@ -427,7 +438,7 @@ func TestRunDaemonParent_RejectsInvalidDuration(t *testing.T) {
 	recordTarget = "http://example.com"
 	for _, invalid := range []string{"not-a-duration", "0s", "-5s"} {
 		recordDuration = invalid
-		if err := runDaemonParent(newRecordTestCommand(), dataDir, nil); err == nil {
+		if err := runDaemonParent(newRecordTestCommand(), dataDir, "127.0.0.1:19090", nil); err == nil {
 			t.Fatalf("runDaemonParent(duration=%q) expected error, got nil", invalid)
 		}
 	}

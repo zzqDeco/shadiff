@@ -39,14 +39,13 @@
 - Exported functions/methods: None (all functions and commands are package-private).
 - Unexported functions:
   - `runDiff(cmd *cobra.Command, args []string) error` -- Main execution handler for the diff command.
-  - `writeDiffResults(outputFormat string, results []model.DiffResult, summary model.DiffSummary, w io.Writer) error` -- Routes diff output to terminal or JSON rendering.
+  - `writeDiffResults(outputFormat string, results []model.DiffResult, summary model.DiffSummary, w io.Writer, noColor bool) error` -- Routes diff output to `reporter.TerminalReporter` (with `NoColor` when writing to a file) or `reporter.JSONReporter`.
   - `currentDiffOutput(cmd *cobra.Command) string` -- Resolves the effective diff output mode.
   - `currentDiffOutputFile(cmd *cobra.Command) string` -- Resolves the optional diff output path.
   - `currentDiffFailOn(cmd *cobra.Command) string` -- Resolves the effective CI failure policy.
   - `validateDiffOutput(outputFormat string) error` -- Rejects unsupported output formats before running diff.
   - `validateDiffFailOn(failPolicy string) error` -- Rejects unsupported failure policies before running diff.
   - `enforceDiffFailOn(failPolicy string, summary model.DiffSummary) error` -- Converts diff summary counts into command errors according to the selected policy.
-  - `printDiffResults(w io.Writer, results []model.DiffResult, summary model.DiffSummary)` -- Formats and prints terminal diff results.
 - Package-level variables:
   - `diffSession string` -- Session identifier.
   - `diffRulesFile string` -- Path to diff rules file.
@@ -56,8 +55,8 @@
   - `diffOutputFile string` -- Optional output file path.
   - `diffFailOn string` -- CI failure policy.
 - Key behaviors:
-  - **Diff engine**: Creates a `diff.EngineConfig` with session ID, order-ignoring, header-ignoring, rule-file, config-rule, and max-diff settings, then delegates to `engine.Run()`.
-  - **Output routing**: `writeDiffResults()` selects terminal or JSON output based on `--output`; `runDiff()` writes to stdout by default or to `--output-file` when set.
+  - **Diff engine**: Resolves effective `ignoreOrder`, `ignoreHeaders`, and `rulesFile` locally (without mutating global flag vars), builds `diff.EngineConfig`, and delegates to `engine.Run()`.
+  - **Output routing**: `writeDiffResults()` delegates terminal output to `reporter.TerminalReporter` (disabling ANSI colors when writing to `--output-file`) and JSON output to `reporter.JSONReporter`.
   - **Failure policies**: `--fail-on none` returns success for completed diff commands, `--fail-on diff` fails when `DiffSummary.DiffCount > 0`, and `--fail-on error` fails when `DiffSummary.ErrorCount > 0`.
   - **Result formatting**: terminal rendering iterates over results and prints:
     - A checkmark line for matching requests.

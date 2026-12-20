@@ -85,18 +85,33 @@ func createSessionStore(t *testing.T, dataDir string) *storage.FileStore {
 	return store
 }
 
-func TestCLI_VersionCreatesConfigFile(t *testing.T) {
+func TestCLI_VersionIsReadOnlyAndSessionListCreatesConfigFile(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
 
 	stdout, stderr, err := runCLI(t, "--config", configPath, "version")
 	if err != nil {
-		t.Fatalf("runCLI() error: %v\nstderr=%s", err, stderr)
+		t.Fatalf("runCLI(version) error: %v\nstderr=%s", err, stderr)
 	}
 	if !strings.Contains(stdout, "shadiff") {
 		t.Fatalf("stdout = %q, want version output", stdout)
 	}
+	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
+		t.Fatalf("expected version to be read-only without creating config file, stat err=%v", err)
+	}
+
+	malformedPath := filepath.Join(t.TempDir(), "malformed.json")
+	if err := os.WriteFile(malformedPath, []byte("{invalid"), 0o644); err != nil {
+		t.Fatalf("WriteFile(malformed) error: %v", err)
+	}
+	if _, stderr, err := runCLI(t, "--config", malformedPath, "version"); err != nil {
+		t.Fatalf("version should ignore malformed config: %v\nstderr=%s", err, stderr)
+	}
+
+	if _, stderr, err := runCLI(t, "--config", configPath, "session", "list"); err != nil {
+		t.Fatalf("runCLI(session list) error: %v\nstderr=%s", err, stderr)
+	}
 	if _, err := os.Stat(configPath); err != nil {
-		t.Fatalf("expected config file to be created: %v", err)
+		t.Fatalf("expected stateful command to create missing config file: %v", err)
 	}
 }
 

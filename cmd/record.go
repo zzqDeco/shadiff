@@ -82,7 +82,7 @@ func parseRecordDuration(raw string) (time.Duration, error) {
 
 func runRecord(cmd *cobra.Command, args []string) error {
 	cfg := currentConfig()
-	recordListen = effectiveString(cmd.Flags().Changed("listen"), recordListen, cfg.Capture.ListenAddr)
+	listenAddr := effectiveString(cmd.Flags().Changed("listen"), recordListen, cfg.Capture.ListenAddr)
 	if _, err := parseRecordDuration(recordDuration); err != nil {
 		return err
 	}
@@ -93,14 +93,14 @@ func runRecord(cmd *cobra.Command, args []string) error {
 	dataDir := currentDataDir()
 
 	if recordDaemon {
-		return runDaemonParentFn(cmd, dataDir, dbProxies)
+		return runDaemonParentFn(cmd, dataDir, listenAddr, dbProxies)
 	}
 
-	return runRecordLoopFn(dataDir, dbProxies)
+	return runRecordLoopFn(dataDir, listenAddr, dbProxies)
 }
 
 // runDaemonParent re-execs the current binary as a detached child process.
-func runDaemonParent(cobraCmd *cobra.Command, dataDir string, dbProxies []config.DBProxyConfig) error {
+func runDaemonParent(cobraCmd *cobra.Command, dataDir, listenAddr string, dbProxies []config.DBProxyConfig) error {
 	if _, err := parseRecordDuration(recordDuration); err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func runDaemonParent(cobraCmd *cobra.Command, dataDir string, dbProxies []config
 		return fmt.Errorf("failed to find executable: %w", err)
 	}
 
-	child := execCommand(executable, buildDaemonChildArgs(session.ID, dbProxies)...)
+	child := execCommand(executable, buildDaemonChildArgs(session.ID, listenAddr, dbProxies)...)
 
 	// Redirect stdout/stderr to daemon log file
 	logPath := filepath.Join(sessionDir, "daemon.log")
@@ -172,7 +172,7 @@ func runDaemonParent(cobraCmd *cobra.Command, dataDir string, dbProxies []config
 
 	fmt.Printf("Recording started in background (session: %s, PID: %d)\n", session.ID, pid)
 	fmt.Printf("  Name:   %s\n", session.Name)
-	fmt.Printf("  Listen: %s -> %s\n", recordListen, recordTarget)
+	fmt.Printf("  Listen: %s -> %s\n", listenAddr, recordTarget)
 	fmt.Printf("  Log:    %s\n", logPath)
 	fmt.Println()
 	fmt.Printf("Stop with: shadiff record stop -s %s\n", session.ID)
@@ -180,11 +180,11 @@ func runDaemonParent(cobraCmd *cobra.Command, dataDir string, dbProxies []config
 	return nil
 }
 
-func buildDaemonChildArgs(sessionID string, dbProxies []config.DBProxyConfig) []string {
+func buildDaemonChildArgs(sessionID, listenAddr string, dbProxies []config.DBProxyConfig) []string {
 	args := []string{
 		"record",
 		"--target", recordTarget,
-		"--listen", recordListen,
+		"--listen", listenAddr,
 		"--session", sessionID,
 		"--_daemon-child",
 	}
@@ -201,7 +201,7 @@ func buildDaemonChildArgs(sessionID string, dbProxies []config.DBProxyConfig) []
 }
 
 // runRecordLoop runs the actual recording proxy (foreground or daemon child).
-func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
+func runRecordLoop(dataDir, listenAddr string, dbProxies []config.DBProxyConfig) error {
 	isDaemonChild := daemonChild
 
 	// Initialize logger
@@ -223,7 +223,7 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 	}
 
 	// Bind HTTP listener synchronously so address/port conflicts fail fast
-	listener, err := net.Listen("tcp", recordListen)
+	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		if isDaemonChild {
 			if sess, getErr := store.Get(recordSession); getErr == nil {
@@ -234,7 +234,7 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 			sessionDir := filepath.Join(dataDir, "sessions", recordSession)
 			_ = daemon.RemovePID(sessionDir)
 		}
-		return fmt.Errorf("failed to listen on %s: %w", recordListen, err)
+		return fmt.Errorf("failed to listen on %s: %w", listenAddr, err)
 	}
 	listenerOwnedByServer := false
 	defer func() {
@@ -313,7 +313,7 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 
 	// Start HTTP server
 	server := &http.Server{
-		Addr:    recordListen,
+		Addr:    listenAddr,
 		Handler: proxy,
 	}
 
@@ -327,11 +327,11 @@ func runRecordLoop(dataDir string, dbProxies []config.DBProxyConfig) error {
 	serveErrCh := make(chan error, 1)
 	go func() {
 		if !isDaemonChild {
-			fmt.Printf("Recording proxy started: %s -> %s\n", recordListen, recordTarget)
+			fmt.Printf("Recording proxy started: %s -> %s\n", listenAddr, recordTarget)
 			fmt.Println("Press Ctrl+C to stop recording...")
 		}
 		logger.Info("Recording proxy started",
-			"listen", recordListen,
+			"listen", listenAddr,
 			"target", recordTarget,
 			"session", session.ID,
 			"daemon", isDaemonChild,

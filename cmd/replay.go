@@ -50,13 +50,13 @@ func init() {
 
 func runReplay(cmd *cobra.Command, args []string) error {
 	cfg := currentConfig()
-	replayConcurrency = effectiveInt(cmd.Flags().Changed("concurrency"), replayConcurrency, cfg.Replay.Concurrency)
+	concurrency := effectiveInt(cmd.Flags().Changed("concurrency"), replayConcurrency, cfg.Replay.Concurrency)
 	dbProxies, err := resolveReplayDBProxies(cmd.Flags().Changed("db-proxy"), replayDBProxy, cfg)
 	if err != nil {
 		return err
 	}
-	if len(dbProxies) > 0 && replayConcurrency > 1 {
-		return fmt.Errorf("replay db proxies require concurrency 1, got %d", replayConcurrency)
+	if len(dbProxies) > 0 && concurrency > 1 {
+		return fmt.Errorf("replay db proxies require concurrency 1, got %d", concurrency)
 	}
 
 	// Initialize logger
@@ -124,7 +124,7 @@ func runReplay(cmd *cobra.Command, args []string) error {
 	engine := replay.NewEngine(store, replay.EngineConfig{
 		SessionID:    sessionID,
 		TargetURL:    replayTarget,
-		Concurrency:  replayConcurrency,
+		Concurrency:  concurrency,
 		Timeout:      timeout,
 		RetryCount:   cfg.Replay.RetryCount,
 		Delay:        delay,
@@ -177,7 +177,7 @@ func resolveSession(store *storage.FileStore, nameOrID string) (string, error) {
 		return "", fmt.Errorf("session not found: %s", nameOrID)
 	}
 	if len(sessions) > 1 {
-		fmt.Printf("Multiple matching sessions found, using the latest: %s (%s)\n", sessions[0].ID, sessions[0].Name)
+		fmt.Fprintf(os.Stderr, "Multiple matching sessions found, using the latest: %s (%s)\n", sessions[0].ID, sessions[0].Name)
 	}
 	return sessions[0].ID, nil
 }

@@ -115,7 +115,13 @@ func showSessionDetail(store *storage.FileStore, dataDir string, nameOrID string
 		fmt.Printf("PID:      -\n")
 	}
 
-	fmt.Printf("Records:  %d\n", session.RecordCount)
+	recordCount := session.RecordCount
+	if session.Status == model.SessionRecording {
+		if liveCount, err := store.CountRecords(session.ID); err == nil && liveCount > recordCount {
+			recordCount = liveCount
+		}
+	}
+	fmt.Printf("Records:  %d\n", recordCount)
 	fmt.Printf("Target:   %s\n", session.Source.BaseURL)
 
 	created := time.UnixMilli(session.CreatedAt).Format("2006-01-02 15:04:05")

@@ -393,3 +393,61 @@ func TestRunDiff_FailOnErrorOnlyFailsForErrorSeverity(t *testing.T) {
 		t.Fatalf("runDiff() error = %v, want fail-on error policy", err)
 	}
 }
+
+func TestRunDiff_DuplicateSessionNameKeepsJSONStdoutClean(t *testing.T) {
+	withRuntimeConfig(t, nil)
+	store := newStoreForRuntime(t)
+	for i := 0; i < 2; i++ {
+		sess := &model.Session{Name: "dup-name", Status: model.SessionReplayed}
+		if err := store.Create(sess); err != nil {
+			t.Fatalf("Create(%d) error: %v", i, err)
+		}
+		if err := store.AppendRecord(sess.ID, &model.Record{
+			ID:        "orig-1",
+			SessionID: sess.ID,
+			Sequence:  1,
+			Request:   model.HTTPRequest{Method: "GET", Path: "/items"},
+			Response:  model.HTTPResponse{StatusCode: 200, Body: []byte(`{"ok":true}`)},
+		}); err != nil {
+			t.Fatalf("AppendRecord() error: %v", err)
+		}
+		if err := store.AppendReplayRecord(sess.ID, &model.Record{
+			ID:        "rep-1",
+			SessionID: sess.ID,
+			Sequence:  1,
+			Request:   model.HTTPRequest{Method: "GET", Path: "/items"},
+			Response:  model.HTTPResponse{StatusCode: 200, Body: []byte(`{"ok":true}`)},
+		}); err != nil {
+			t.Fatalf("AppendReplayRecord() error: %v", err)
+		}
+	}
+
+	diffSession = "dup-name"
+	diffRulesFile = ""
+	diffIgnoreOrder = false
+	diffIgnoreHeaders = nil
+	diffOutput = "terminal"
+	diffOutputFile = ""
+	diffFailOn = "none"
+
+	cmd := &cobra.Command{}
+	cmd.Flags().Bool("ignore-order", false, "")
+	cmd.Flags().StringArray("ignore-headers", nil, "")
+	cmd.Flags().String("rules", "", "")
+	cmd.Flags().String("output", "json", "")
+	cmd.Flags().String("output-file", "", "")
+	cmd.Flags().String("fail-on", "none", "")
+
+	stdout := captureStdout(t, func() {
+		if err := runDiff(cmd, nil); err != nil {
+			t.Fatalf("runDiff() error: %v", err)
+		}
+	})
+
+	var report struct {
+		Summary model.DiffSummary `json:"summary"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &report); err != nil {
+		t.Fatalf("stdout must be pure JSON even with duplicate session names: %v\nstdout=%s", err, stdout)
+	}
+}

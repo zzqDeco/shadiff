@@ -3,12 +3,37 @@ package reporter
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"shadiff/internal/model"
 )
 
-// TerminalReporter outputs colored reports to the terminal
-type TerminalReporter struct{}
+// TerminalReporter outputs reports to the terminal (with optional ANSI color).
+type TerminalReporter struct {
+	NoColor bool
+}
+
+func formatRequestTarget(req model.HTTPRequest) string {
+	path := req.Path
+	if path == "" {
+		path = "/"
+	}
+	if req.Query != "" {
+		return path + "?" + req.Query
+	}
+	return path
+}
+
+func (r *TerminalReporter) useColor() bool {
+	return !r.NoColor && os.Getenv("NO_COLOR") == ""
+}
+
+func (r *TerminalReporter) colorize(code, text string) string {
+	if !r.useColor() {
+		return text
+	}
+	return code + text + "\033[0m"
+}
 
 func (r *TerminalReporter) Generate(results []model.DiffResult, summary model.DiffSummary, w io.Writer) error {
 	fmt.Fprintln(w)
@@ -17,15 +42,22 @@ func (r *TerminalReporter) Generate(results []model.DiffResult, summary model.Di
 
 	for _, res := range results {
 		method := res.Request.Method
-		path := res.Request.Path
-		if path == "" {
-			path = "/"
-		}
+		target := formatRequestTarget(res.Request)
 
 		if res.Match {
-			fmt.Fprintf(w, "  \033[32m✔\033[0m %-7s %s  \033[32m[MATCH]\033[0m\n", method, path)
+			fmt.Fprintf(w, "  %s %-7s %s  %s\n",
+				r.colorize("\033[32m", "✔"),
+				method,
+				target,
+				r.colorize("\033[32m", "[MATCH]"),
+			)
 		} else {
-			fmt.Fprintf(w, "  \033[31m✘\033[0m %-7s %s  \033[31m[DIFF]\033[0m\n", method, path)
+			fmt.Fprintf(w, "  %s %-7s %s  %s\n",
+				r.colorize("\033[31m", "✘"),
+				method,
+				target,
+				r.colorize("\033[31m", "[DIFF]"),
+			)
 			for i, d := range res.Differences {
 				prefix := "├"
 				if i == len(res.Differences)-1 {
@@ -33,7 +65,11 @@ func (r *TerminalReporter) Generate(results []model.DiffResult, summary model.Di
 				}
 
 				if d.Ignored {
-					fmt.Fprintf(w, "    %s \033[90m%s: ignored(%s)\033[0m\n", prefix, d.Path, d.Rule)
+					label := d.Path
+					if label == "" {
+						label = d.Message
+					}
+					fmt.Fprintf(w, "    %s %s\n", prefix, r.colorize("\033[90m", fmt.Sprintf("%s: ignored(%s)", label, d.Rule)))
 				} else {
 					sevColor := "\033[31m" // red for error
 					switch d.Severity {
@@ -48,7 +84,7 @@ func (r *TerminalReporter) Generate(results []model.DiffResult, summary model.Di
 					} else {
 						fmt.Fprintf(w, "    %s %s\n", prefix, d.Message)
 					}
-					fmt.Fprintf(w, "      %sseverity: %s\033[0m\n", sevColor, d.Severity)
+					fmt.Fprintf(w, "      %s\n", r.colorize(sevColor, fmt.Sprintf("severity: %s", d.Severity)))
 				}
 			}
 		}
@@ -74,7 +110,7 @@ func (r *TerminalReporter) Generate(results []model.DiffResult, summary model.Di
 	if summary.ErrorCount > 0 {
 		fmt.Fprintf(w, "Critical: %d error-level differences\n", summary.ErrorCount)
 	}
-	fmt.Fprintf(w, "Match rate: \033[1m%.1f%%\033[0m\n", summary.MatchRate*100)
+	fmt.Fprintf(w, "Match rate: %s\n", r.colorize("\033[1m", fmt.Sprintf("%.1f%%", summary.MatchRate*100)))
 	fmt.Fprintln(w)
 
 	return nil

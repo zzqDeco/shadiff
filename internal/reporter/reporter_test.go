@@ -500,3 +500,63 @@ func TestSummarizeDifferences_GroupsReportCategories(t *testing.T) {
 		t.Fatalf("SummarizeDifferences() = %+v", summary)
 	}
 }
+
+func TestReporters_RenderQueryAndPathlessDiffMessageAndNoColor(t *testing.T) {
+	results := []model.DiffResult{{
+		RecordID: "rec-q",
+		Sequence: 1,
+		Request: model.HTTPRequest{
+			Method: "GET",
+			Path:   "/api/search",
+			Query:  "q=go&page=2",
+		},
+		Match: false,
+		Differences: []model.Difference{{
+			Kind:     model.DiffBody,
+			Path:     "",
+			Message:  "replay record missing",
+			Severity: model.SeverityError,
+		}},
+	}}
+	summary := model.DiffSummary{TotalCount: 1, DiffCount: 1, ErrorCount: 1}
+
+	var termBuf bytes.Buffer
+	tr := &TerminalReporter{NoColor: true}
+	if err := tr.Generate(results, summary, &termBuf); err != nil {
+		t.Fatalf("TerminalReporter.Generate() error: %v", err)
+	}
+	termOut := termBuf.String()
+	if strings.Contains(termOut, "\033[") {
+		t.Fatalf("NoColor terminal output must not contain ANSI codes:\n%s", termOut)
+	}
+	if !strings.Contains(termOut, "/api/search?q=go&page=2") {
+		t.Fatalf("terminal output missing query string:\n%s", termOut)
+	}
+	if !strings.Contains(termOut, "replay record missing") {
+		t.Fatalf("terminal output missing pathless diff message:\n%s", termOut)
+	}
+
+	t.Setenv("NO_COLOR", "1")
+	var envBuf bytes.Buffer
+	if err := (&TerminalReporter{}).Generate(results, summary, &envBuf); err != nil {
+		t.Fatalf("TerminalReporter.Generate(NO_COLOR) error: %v", err)
+	}
+	if strings.Contains(envBuf.String(), "\033[") {
+		t.Fatalf("NO_COLOR env terminal output must not contain ANSI codes:\n%s", envBuf.String())
+	}
+
+	var htmlBuf bytes.Buffer
+	if err := (&HTMLReporter{}).Generate(results, summary, &htmlBuf); err != nil {
+		t.Fatalf("HTMLReporter.Generate() error: %v", err)
+	}
+	htmlOut := htmlBuf.String()
+	if !strings.Contains(htmlOut, "/api/search?q=go&amp;page=2") {
+		t.Fatalf("HTML output missing escaped query string:\n%s", htmlOut)
+	}
+	if !strings.Contains(htmlOut, "replay record missing") {
+		t.Fatalf("HTML output missing pathless diff message:\n%s", htmlOut)
+	}
+	if strings.Contains(htmlOut, "&lt;no value&gt;") || strings.Contains(htmlOut, "<no value>") {
+		t.Fatalf("HTML output must not render <no value>:\n%s", htmlOut)
+	}
+}

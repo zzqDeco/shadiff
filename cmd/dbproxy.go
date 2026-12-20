@@ -7,6 +7,7 @@ import (
 
 	"shadiff/internal/capture/dbhook"
 	"shadiff/internal/config"
+	"shadiff/internal/dbtype"
 	"shadiff/internal/model"
 )
 
@@ -53,10 +54,19 @@ func parseDBProxySpec(spec string) (config.DBProxyConfig, error) {
 	if len(addrs) != 2 {
 		return config.DBProxyConfig{}, fmt.Errorf("invalid db proxy %q", spec)
 	}
+	dbType := strings.TrimSpace(parts[0])
+	listenAddr := strings.TrimSpace(addrs[0])
+	targetAddr := strings.TrimSpace(addrs[1])
+	if !dbtype.IsSupported(dbType) {
+		return config.DBProxyConfig{}, fmt.Errorf("unsupported db proxy type %q (supported: %s)", dbType, dbtype.Names())
+	}
+	if listenAddr == "" || targetAddr == "" {
+		return config.DBProxyConfig{}, fmt.Errorf("invalid db proxy %q: listen and target addresses must not be empty", spec)
+	}
 	return config.DBProxyConfig{
-		Type:       parts[0],
-		ListenAddr: addrs[0],
-		TargetAddr: addrs[1],
+		Type:       dbType,
+		ListenAddr: listenAddr,
+		TargetAddr: targetAddr,
 	}, nil
 }
 

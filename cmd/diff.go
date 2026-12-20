@@ -51,9 +51,9 @@ func init() {
 
 func runDiff(cmd *cobra.Command, args []string) error {
 	cfg := currentConfig()
-	diffIgnoreOrder = effectiveBool(cmd.Flags().Changed("ignore-order"), diffIgnoreOrder, cfg.Diff.IgnoreOrder)
-	diffIgnoreHeaders = effectiveStrings(cmd.Flags().Changed("ignore-headers"), diffIgnoreHeaders, cfg.Diff.IgnoreHeaders)
-	diffRulesFile = effectiveString(cmd.Flags().Changed("rules"), diffRulesFile, cfg.Diff.RulesFile)
+	ignoreOrder := effectiveBool(cmd.Flags().Changed("ignore-order"), diffIgnoreOrder, cfg.Diff.IgnoreOrder)
+	ignoreHeaders := effectiveStrings(cmd.Flags().Changed("ignore-headers"), diffIgnoreHeaders, cfg.Diff.IgnoreHeaders)
+	rulesFile := effectiveString(cmd.Flags().Changed("rules"), diffRulesFile, cfg.Diff.RulesFile)
 
 	outputFormat := currentDiffOutput(cmd)
 	if err := validateDiffOutput(outputFormat); err != nil {
@@ -84,8 +84,8 @@ func runDiff(cmd *cobra.Command, args []string) error {
 	}
 
 	rules := diff.RulesFromConfig(cfg.Diff.Rules)
-	if diffRulesFile != "" {
-		fileRules, err := diff.LoadRulesFile(diffRulesFile)
+	if rulesFile != "" {
+		fileRules, err := diff.LoadRulesFile(rulesFile)
 		if err != nil {
 			return fmt.Errorf("load rules file: %w", err)
 		}
@@ -96,8 +96,8 @@ func runDiff(cmd *cobra.Command, args []string) error {
 	engine := diff.NewEngine(store, diff.EngineConfig{
 		SessionID:     sessionID,
 		Rules:         rules,
-		IgnoreOrder:   diffIgnoreOrder,
-		IgnoreHeaders: diffIgnoreHeaders,
+		IgnoreOrder:   ignoreOrder,
+		IgnoreHeaders: ignoreHeaders,
 		MaxDiffs:      cfg.Diff.MaxDiffs,
 	})
 
@@ -121,7 +121,7 @@ func runDiff(cmd *cobra.Command, args []string) error {
 		output = file
 	}
 
-	if err := writeDiffResults(outputFormat, results, summary, output); err != nil {
+	if err := writeDiffResults(outputFormat, results, summary, output, outputFile != ""); err != nil {
 		return err
 	}
 	if outputFile != "" {
@@ -131,11 +131,10 @@ func runDiff(cmd *cobra.Command, args []string) error {
 	return enforceDiffFailOn(failPolicy, summary)
 }
 
-func writeDiffResults(outputFormat string, results []model.DiffResult, summary model.DiffSummary, w io.Writer) error {
+func writeDiffResults(outputFormat string, results []model.DiffResult, summary model.DiffSummary, w io.Writer, noColor bool) error {
 	switch strings.ToLower(outputFormat) {
 	case "", "terminal":
-		printDiffResults(w, results, summary)
-		return nil
+		return (&reporter.TerminalReporter{NoColor: noColor}).Generate(results, summary, w)
 	case "json":
 		return (&reporter.JSONReporter{}).Generate(results, summary, w)
 	default:
@@ -217,45 +216,4 @@ func enforceDiffFailOn(failPolicy string, summary model.DiffSummary) error {
 		}
 	}
 	return nil
-}
-
-func printDiffResults(w io.Writer, results []model.DiffResult, summary model.DiffSummary) {
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "━━ Diff Report ━━")
-
-	for _, r := range results {
-		method := r.Request.Method
-		path := r.Request.Path
-
-		if r.Match {
-			fmt.Fprintf(w, "  ✔ %-7s %s  [MATCH]\n", method, path)
-		} else {
-			fmt.Fprintf(w, "  ✘ %-7s %s  [DIFF]\n", method, path)
-			for _, d := range r.Differences {
-				if d.Ignored {
-					fmt.Fprintf(w, "    ├ %s: ignored(%s)\n", d.Path, d.Rule)
-				} else {
-					severity := "error"
-					switch d.Severity {
-					case model.SeverityWarning:
-						severity = "warning"
-					case model.SeverityInfo:
-						severity = "info"
-					}
-					if d.Path != "" {
-						fmt.Fprintf(w, "    └ %s: %v ≠ %v\n", d.Path, d.Expected, d.Actual)
-					} else {
-						fmt.Fprintf(w, "    └ %s\n", d.Message)
-					}
-					fmt.Fprintf(w, "      severity: %s\n", severity)
-				}
-			}
-		}
-	}
-
-	// Summary
-	fmt.Fprintln(w, "────────────────")
-	fmt.Fprintf(w, "Total: %d records, %d matched, %d differences\n",
-		summary.TotalCount, summary.MatchCount, summary.DiffCount)
-	fmt.Fprintf(w, "Match rate: %.0f%%\n", summary.MatchRate*100)
 }

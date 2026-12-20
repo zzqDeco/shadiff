@@ -8,6 +8,23 @@ import (
 	"shadiff/internal/model"
 )
 
+var htmlReportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
+	"severityClass": func(s model.Severity) string {
+		switch s {
+		case model.SeverityError:
+			return "error"
+		case model.SeverityWarning:
+			return "warning"
+		default:
+			return "info"
+		}
+	},
+	"pct": func(f float64) string {
+		return fmt.Sprintf("%.1f", f*100)
+	},
+	"requestTarget": formatRequestTarget,
+}).Parse(htmlTemplate))
+
 // HTMLReporter generates reports in HTML format
 type HTMLReporter struct{}
 
@@ -22,26 +39,7 @@ func (r *HTMLReporter) Generate(results []model.DiffResult, summary model.DiffSu
 		Results:           results,
 	}
 
-	tmpl, err := template.New("report").Funcs(template.FuncMap{
-		"severityClass": func(s model.Severity) string {
-			switch s {
-			case model.SeverityError:
-				return "error"
-			case model.SeverityWarning:
-				return "warning"
-			default:
-				return "info"
-			}
-		},
-		"pct": func(f float64) string {
-			return fmt.Sprintf("%.1f", f*100)
-		},
-	}).Parse(htmlTemplate)
-	if err != nil {
-		return fmt.Errorf("parse template: %w", err)
-	}
-
-	return tmpl.Execute(w, data)
+	return htmlReportTemplate.Execute(w, data)
 }
 
 const htmlTemplate = `<!DOCTYPE html>
@@ -117,16 +115,16 @@ const htmlTemplate = `<!DOCTYPE html>
     {{if .Match}}MATCH{{else}}DIFF{{end}}
   </span>
   <span class="method">{{.Request.Method}}</span>
-  <span class="path">{{.Request.Path}}</span>
+  <span class="path">{{requestTarget .Request}}</span>
 
   {{if not .Match}}
   <div class="diffs">
     {{range .Differences}}
     <div class="diff-item {{if .Ignored}}ignored{{end}}">
       {{if .Ignored}}
-        <span class="path">{{.Path}}</span>: ignored ({{.Rule}})
+        {{if .Path}}<span class="path">{{.Path}}</span>{{else}}{{.Message}}{{end}}: ignored ({{.Rule}})
       {{else}}
-        <span class="path">{{.Path}}</span>: {{.Expected}} ≠ {{.Actual}}
+        {{if .Path}}<span class="path">{{.Path}}</span>: {{.Expected}} ≠ {{.Actual}}{{else}}{{.Message}}{{end}}
         <span class="severity {{severityClass .Severity}}">{{.Severity}}</span>
       {{end}}
     </div>
