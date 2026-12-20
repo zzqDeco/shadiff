@@ -10,20 +10,22 @@ This document maps every package, source file, and key implementation pattern in
 
 | Package | Import Path | Responsibility |
 |---------|-------------|----------------|
-| `main` | `shadiff` | Entry point; delegates to `cmd.Execute()` |
-| `cmd` | `shadiff/cmd` | CLI command definitions (cobra), flag parsing, orchestration of record/replay/diff/report workflows |
-| `capture` | `shadiff/internal/capture` | HTTP reverse proxy and unified recorder that captures request/response pairs and database side effects |
-| `dbhook` | `shadiff/internal/capture/dbhook` | Database protocol proxies (MySQL, PostgreSQL, MongoDB, Redis) that sniff wire protocols to extract queries, operations, and commands |
-| `config` | `shadiff/internal/config` | Application configuration schema, defaults, and thread-safe persistent config store |
-| `diagnostics` | `shadiff/internal/diagnostics` | Read-only doctor report generation, environment checks, and terminal diagnostic rendering |
-| `diff` | `shadiff/internal/diff` | Diff engine: semantic comparison of recorded vs. replayed records (status codes, headers, JSON bodies, SQL queries, MongoDB operations, Redis commands) with rule-based filtering |
-| `logger` | `shadiff/internal/logger` | Global structured logger (slog) with daily-rotated file output and domain-specific convenience methods |
-| `model` | `shadiff/internal/model` | Data model types: Session, Record, HTTPRequest, HTTPResponse, SideEffect, DiffResult, Difference, DiffSummary |
-| `replay` | `shadiff/internal/replay` | Replay engine with configurable worker pool, request transformation, and concurrent HTTP replay |
-| `reporter` | `shadiff/internal/reporter` | Report generation in terminal (ANSI), JSON, and HTML formats |
-| `sessioninspect` | `shadiff/internal/sessioninspect` | Session artifact inspection, DB side-effect count summaries, and terminal inspection rendering |
-| `storage` | `shadiff/internal/storage` | Storage interfaces and filesystem-based implementation using JSONL for records and JSON for metadata/results |
-| `daemon` | `shadiff/internal/daemon` | Daemon process management: PID file operations (write, read, remove, check liveness), platform-specific process detach (Unix Setsid / Windows CREATE_NEW_PROCESS_GROUP), process alive checking, signal sending (stop/force kill) |
+| `main` | `github.com/zzqDeco/shadiff` | Entry point; delegates to `cmd.Execute()` |
+| `cmd` | `github.com/zzqDeco/shadiff/cmd` | CLI command definitions (cobra), flag parsing, orchestration of record/replay/diff/report workflows |
+| `capture` | `github.com/zzqDeco/shadiff/internal/capture` | HTTP reverse proxy (`Flush`/`Hijack`/`Unwrap`) and unified recorder that captures request/response pairs and database side effects with concurrency ambiguity tracking |
+| `dbhook` | `github.com/zzqDeco/shadiff/internal/capture/dbhook` | Database protocol proxies (MySQL, PostgreSQL, MongoDB, Redis) that sniff wire protocols to extract queries, operations, and commands |
+| `dbtype` | `github.com/zzqDeco/shadiff/internal/dbtype` | Canonical supported database proxy type registry (`mysql`, `postgres`, `mongo`, `redis`) |
+| `config` | `github.com/zzqDeco/shadiff/internal/config` | Application configuration schema, defaults, validation, and thread-safe deep-copy/atomic persistent config store |
+| `diagnostics` | `github.com/zzqDeco/shadiff/internal/diagnostics` | Read-only doctor report generation, environment/writeability checks, and terminal diagnostic rendering |
+| `diff` | `github.com/zzqDeco/shadiff/internal/diff` | Diff engine: semantic comparison of recorded vs. replayed records (status codes, canonical headers, exact 64-bit JSON bodies, SQL queries, MongoDB operations, Redis commands) with rule-based filtering |
+| `logger` | `github.com/zzqDeco/shadiff/internal/logger` | Global structured logger (slog) with atomic pointer, automatic cross-midnight daily file rotation, nil-safe `Error()`, and domain convenience methods |
+| `model` | `github.com/zzqDeco/shadiff/internal/model` | Data model types: Session, Record, HTTPRequest, HTTPResponse, SideEffect, DiffResult, Difference, DiffSummary |
+| `replay` | `github.com/zzqDeco/shadiff/internal/replay` | Replay engine with context-cancellable worker pool, no-redirect client, request transformation, and atomic replay-record replacement |
+| `reporter` | `github.com/zzqDeco/shadiff/internal/reporter` | Report generation in terminal (ANSI with `NO_COLOR`), JSON, and HTML formats with grouped side-effect summaries |
+| `sessioninspect` | `github.com/zzqDeco/shadiff/internal/sessioninspect` | Session artifact, daemon file, request-body artifact, and DB side-effect inspection |
+| `storage` | `github.com/zzqDeco/shadiff/internal/storage` | Storage interfaces and filesystem implementation using JSONL streaming, atomic JSON writes, and lock-free atomic artifact streaming |
+| `daemon` | `github.com/zzqDeco/shadiff/internal/daemon` | Daemon process management: PID file operations, platform-specific detach (Unix Setsid / Windows CREATE_NEW_PROCESS_GROUP), process liveness, and stop/force-kill signals |
+| `integration` | `github.com/zzqDeco/shadiff/internal/integration` | Isolated submodule (`internal/integration/go.mod`) for Docker/Testcontainers database side-effect integration tests |
 
 ---
 
@@ -39,8 +41,9 @@ This document maps every package, source file, and key implementation pattern in
 
 | File | Description |
 |------|-------------|
+| `api/go.mod` | Isolated Go submodule (`github.com/zzqDeco/shadiff/examples/e2e/api`) holding database drivers for the E2E demo API |
 | `api/main.go` | Demo API used by old/new services to produce matching HTTP responses with intentionally different DB side effects |
-| `assert/main.go` | Go-based E2E acceptance helper that parses `diff.json`, validates expected HTTP/SQL/MongoDB/Redis outcomes, and writes summary JSON |
+| `assert/main.go` | Go-based E2E acceptance helper (in root module, stdlib + `internal/model` only) that parses `diff.json`, validates expected HTTP/SQL/MongoDB/Redis outcomes, and writes summary JSON |
 | `run.sh` | Docker Compose E2E orchestration script for record, replay, diff, report, assertions, and summary artifacts |
 
 ### `cmd/` -- CLI Commands
@@ -264,9 +267,9 @@ Records use JSONL (JSON Lines) format rather than a single JSON array for two re
 1. **Append-only writes**: Each record is atomically appended as a single line. No need to read-modify-write the entire file. File is opened with `O_CREATE|O_APPEND|O_WRONLY`.
 2. **Streaming reads**: Records are read line-by-line via `bufio.Reader.ReadBytes('\n')` without a hardcoded 10 MB scanner token limit, so Base64-encoded large bodies round-trip safely.
 
-Corruption tolerance: if a line fails `json.Unmarshal`, it is silently skipped. This prevents a single corrupted record from breaking the entire session.
+Corruption tolerance: if a line fails `json.Unmarshal`, `listRecords()` logs a structured warning via `logger.Warn(...)` (session, file, line number, error) and skips the line so one bad record does not break the session. `CountRecords()` streams `records.jsonl` line-by-line and counts valid JSON objects without allocating `[]model.Record`.
 
-Thread safety: all file operations are protected by a `sync.RWMutex`. Reads use `RLock`, writes use `Lock`.
+Atomicity & locking: `session.json`, `diff-results.json`, and `ReplaceReplayRecords()` write to temp files and commit atomically via `os.Rename`. `SaveRequestBodyArtifact()` resolves/validates paths under `RLock` and streams `io.Copy` outside the store write lock into a temp file before atomic `os.Rename`. All other file operations are protected by `sync.RWMutex`.
 
 ### 3.5 Structured JSON Diff with Recursive Descent
 
@@ -321,7 +324,7 @@ Configuration follows a layered approach:
 3. `config.Validate()` rejects unsupported values before command execution starts.
 4. `cmd/runtime.go` derives `DataDir` and `LogDir`, then exposes helper functions so each command can apply `CLI flag > config.json > default`.
 
-The `Store` is thread-safe (`sync.RWMutex`) and supports atomic updates via `Update(fn func(*AppConfig))`.
+The `Store` is thread-safe (`sync.RWMutex`): `Get()` returns a deep copy (`cloneAppConfig`), `Save()` writes atomically via temp file + `os.Rename`, and `Update(fn func(*AppConfig))` mutates a clone and swaps in-memory state only if the atomic disk write succeeds. `Validate()` rejects non-positive `replay.timeout` and negative `storage.maxSessions`.
 
 ### 3.9 Filesystem Storage Layout
 
