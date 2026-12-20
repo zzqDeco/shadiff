@@ -89,6 +89,38 @@ func TestRunRecordStatus_ShowsSessionDetail(t *testing.T) {
 	}
 }
 
+func TestShowSessionDetail_ShowsLiveRecordCountWhileRecording(t *testing.T) {
+	dataDir := withRuntimeConfig(t, nil)
+	store := newStoreForRuntime(t)
+	session := &model.Session{
+		Name:        "live-count-case",
+		Status:      model.SessionRecording,
+		RecordCount: 0,
+		Source:      model.EndpointConfig{BaseURL: "http://old-api:8080"},
+	}
+	if err := store.Create(session); err != nil {
+		t.Fatalf("Create() error: %v", err)
+	}
+	for i := 1; i <= 2; i++ {
+		if err := store.AppendRecord(session.ID, &model.Record{
+			ID:        "rec",
+			SessionID: session.ID,
+			Sequence:  i,
+		}); err != nil {
+			t.Fatalf("AppendRecord(%d) error: %v", i, err)
+		}
+	}
+
+	output := captureStdout(t, func() {
+		if err := showSessionDetail(store, dataDir, session.ID); err != nil {
+			t.Fatalf("showSessionDetail() error: %v", err)
+		}
+	})
+	if !strings.Contains(output, "Records:  2") {
+		t.Fatalf("output = %q, want live record count 2", output)
+	}
+}
+
 func TestRunRecordStop_CleansStalePID(t *testing.T) {
 	dataDir := withRuntimeConfig(t, nil)
 	store := newStoreForRuntime(t)

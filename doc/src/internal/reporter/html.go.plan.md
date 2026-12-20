@@ -25,17 +25,18 @@
 - Exported functions/methods:
   - `(*HTMLReporter) Generate(results []model.DiffResult, summary model.DiffSummary, w io.Writer) error` -- parses and executes the HTML template, writing the result to `w`.
 - Key behaviors:
-  - The HTML template is stored as a package-level `const htmlTemplate` string (not loaded from an external file).
-  - Two custom template functions are registered:
+  - `htmlReportTemplate` is pre-parsed once at package initialization via `template.Must(...)` instead of re-parsing per `Generate` call.
+  - Three custom template functions are registered:
     - `severityClass(s model.Severity) string` -- maps severity levels to CSS class names (`"error"`, `"warning"`, `"info"`).
     - `pct(f float64) string` -- converts a 0-1 float to a percentage string (e.g., `0.95` becomes `"95.0"`).
+    - `requestTarget(req model.HTTPRequest) string` -- formats request path plus optional `?query`.
+  - Pathless differences (`Path == ""`) render `Message` directly instead of empty path / `<no value>` placeholders.
   - The generated page is fully self-contained with inline `<style>` block; no external CSS or JavaScript dependencies.
   - A grouped difference summary shows HTTP, SQL, MongoDB, Redis, unknown side-effect, and ignored counts when any are present.
   - Records with differences get a red left border (`has-diff` class); matching records get a green left border.
   - Ignored differences are rendered with a line-through style and gray text.
   - Severity badges are color-coded: red background for error, amber for warning, blue for info.
-  - The template is parsed fresh on every `Generate` call (not cached).
-  - Regression coverage includes SQL, MongoDB, and Redis side-effect difference paths and values in HTML output.
+  - Regression coverage includes SQL, MongoDB, and Redis side-effect difference paths/values, query string escaping, and pathless diff messages in HTML output.
 
 ## 5. Dependencies
 - Internal: `shadiff/internal/model` (for `model.DiffResult`, `model.DiffSummary`, `model.Severity`, `model.SeverityError`, `model.SeverityWarning`).

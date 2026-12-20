@@ -33,7 +33,7 @@
   - `statusSession string` -- Holds the `--session` flag value.
 - Key behaviors:
   - **List mode**: Filters sessions by `SessionRecording` status. For each session, reads the PID file and checks process liveness via `daemon.IsRunning()`. Long session names (>25 chars) are truncated with "..." suffix.
-  - **Detail mode**: Uses `findSession()` (defined in `record_stop.go`) to resolve the session. Displays PID as "-" if no PID file exists. Shows "running" or "dead (stale pidfile)" for process status. Computes uptime from `CreatedAt` timestamp.
+  - **Detail mode**: Uses `findSession()` (defined in `record_stop.go`) to resolve the session. Displays PID as "-" if no PID file exists. Shows "running" or "dead (stale pidfile)" for process status. When status is `recording`, queries `store.CountRecords(session.ID)` so the displayed record count reflects live `records.jsonl` entries before shutdown. Computes uptime from `CreatedAt` timestamp.
   - **Timestamps**: Stored as Unix milliseconds, formatted as `"2006-01-02 15:04:05"` for display.
 
 ## 5. Dependencies

@@ -29,7 +29,7 @@
   - `rootCmd *cobra.Command` -- The root command instance; all subcommands attach to this.
 - Key behaviors:
   - The `init()` function registers three persistent flags and configures output streams.
-  - `PersistentPreRunE` initializes runtime state for normal commands, but skips `doctor` so environment diagnostics can inspect config read-only without creating missing files.
+  - `PersistentPreRunE` initializes runtime state for normal commands, but skips read-only utility commands (`doctor`, `version`, `help`, `completion`, and shell completion helpers) via `skipsRuntimeInit` so they never create missing config files or fail on broken config.
   - Version string is composed from `Version`, `Commit`, and `BuildDate` variables defined in `cmd/version.go`.
   - The root command itself has no `Run` or `RunE` handler; it displays help text by default.
   - The long description documents the full four-stage workflow: record, replay, diff, report.

@@ -54,8 +54,17 @@ func TestParseDBProxySpec(t *testing.T) {
 }
 
 func TestParseDBProxySpec_Invalid(t *testing.T) {
-	if _, err := parseDBProxySpec("not-valid"); err == nil {
-		t.Fatal("expected invalid db proxy to return an error")
+	invalidSpecs := []string{
+		"not-valid",
+		"mysql://missing-arrow",
+		"sqlite://:1234->127.0.0.1:5678",
+		"mysql://->127.0.0.1:3306",
+		"mysql://:13306->",
+	}
+	for _, spec := range invalidSpecs {
+		if _, err := parseDBProxySpec(spec); err == nil {
+			t.Fatalf("expected invalid db proxy %q to return an error", spec)
+		}
 	}
 }
 

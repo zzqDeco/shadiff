@@ -32,6 +32,7 @@
 | `plan/p0-storage-safety-and-jsonl.plan.md` | Enforce FileStore session/record path safety, remove 10MB JSONL scanner line cap, and bound replay response body capture | Completed |
 | `plan/v0.6-replay-fidelity-and-parallel-flush.plan.md` | Parallelize DB-hook flushes, atomically replace replay records, disable replay redirects, add context cancellation, and normalize base-path joining | Completed |
 | `plan/v0.6-diff-precision-and-rules.plan.md` | Preserve 64-bit JSON number precision, fix rule wildcards/patterns/validation, canonicalize headers, and prioritize unignored errors in diff truncation | Completed |
+| `plan/v0.6-cli-output-and-reporter-consistency.plan.md` | Keep CLI stdout clean, stop mutating global flag vars, unify reporters with NO_COLOR/query/message fixes, keep utility commands read-only, and validate DB proxy specs | Completed |
 
 ## Phase History
 

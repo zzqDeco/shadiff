@@ -21,7 +21,7 @@
 
 ## 4. Key Implementation Details
 - Structs/interfaces:
-  - `TerminalReporter` (struct, empty) -- implements `Reporter`.
+  - `TerminalReporter` (struct with `NoColor bool`) -- implements `Reporter`. Disables ANSI color escape codes when `NoColor` is true or `NO_COLOR` is set in the environment.
 - Exported functions/methods:
   - `(*TerminalReporter) Generate(results []model.DiffResult, summary model.DiffSummary, w io.Writer) error` -- writes the full terminal report.
 - Key behaviors:
@@ -29,7 +29,8 @@
   - Differences are listed with tree-drawing characters (`├` / `└`) for visual hierarchy.
   - Ignored differences are printed in gray with the matched rule name.
   - Non-ignored differences show expected vs. actual values and a severity badge colored by level: red for error, yellow for warning, cyan for info.
-  - If the request path is empty, it defaults to `"/"`.
+  - Request targets include query strings (`path?query`) when present; empty paths default to `"/"`.
+  - Pathless differences render `d.Message` directly.
   - The summary section shows total/matched/diff counts, grouped HTTP/SQL/MongoDB/Redis/unknown side-effect counts, optional ignored and critical counts, and the match rate as a bold percentage.
   - Regression coverage includes SQL, MongoDB, and Redis side-effect difference paths and values.
 
