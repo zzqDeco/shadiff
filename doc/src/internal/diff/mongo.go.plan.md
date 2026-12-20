@@ -21,10 +21,11 @@
   - `CompareMongoSideEffects(original, replay)` -- compares MongoDB side effects:
     1. Filters both slices to include only `database.type == "mongo"` effects with a non-nil `database.mongo` payload.
     2. Compares operation counts.
-    3. Pairs operations by order (index) and compares three fields:
-       - `Collection` -- error severity if different.
-       - `Operation` -- error severity if different.
-       - `Database` -- warning severity if different (less critical).
+    3. Pairs operations by order (index) and compares:
+       - `Collection` and `Operation` -- error severity if different.
+       - `Database` -- warning severity if different.
+       - `Filter`, `Update`, and `Documents` -- recursively compared structurally via `JSONDiffer.compareValues` (`DiffMongoOp`, error severity).
+       - `DocCount` -- error severity when `Documents` is absent on both sides and counts differ.
 - Unexported functions/methods:
   - `filterMongoEffects(effects)` -- filters side effects where `Type == SideEffectDB`, database type is `mongo`, and the MongoDB payload is present.
 - Key behaviors:

@@ -90,3 +90,22 @@ func TestCompareRedisSideEffects_FiltersNonRedis(t *testing.T) {
 		t.Fatalf("expected 0 diffs when no Redis effects exist, got %+v", diffs)
 	}
 }
+
+func TestCompareRedisSideEffects_IgnoresConnectionLifecycleNoise(t *testing.T) {
+	original := []model.SideEffect{
+		testRedisSideEffect("HELLO", "", "3"),
+		testRedisSideEffect("CLIENT", "", "SETNAME", "api-v1"),
+		testRedisSideEffect("PING", ""),
+		testRedisSideEffect("SET", "user:1", "user:1", "ada"),
+	}
+	replay := []model.SideEffect{
+		testRedisSideEffect("AUTH", "", "<redacted>"),
+		testRedisSideEffect("SELECT", "", "0"),
+		testRedisSideEffect("SET", "user:1", "user:1", "ada"),
+	}
+
+	diffs := CompareRedisSideEffects(original, replay)
+	if len(diffs) != 0 {
+		t.Fatalf("expected connection lifecycle noise to be filtered, got %+v", diffs)
+	}
+}

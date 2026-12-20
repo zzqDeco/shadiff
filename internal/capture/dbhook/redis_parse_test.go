@@ -1,6 +1,7 @@
 package dbhook
 
 import (
+	"bytes"
 	"encoding/base64"
 	"reflect"
 	"testing"
@@ -179,5 +180,42 @@ func TestRedisParser_RedactsSensitiveArgs(t *testing.T) {
 				t.Fatalf("args = %+v, want %+v", got[0].Args, tt.args)
 			}
 		})
+	}
+}
+
+func TestRedisParser_EvalPrimaryKeyAndMalformedRecoveryAndLargePayload(t *testing.T) {
+	// EVAL with numkeys=1 extracts first key (args[2]), never the Lua script body (args[0]).
+	parser := &redisParser{}
+	evalWire := buildRedisArray([]byte("EVAL"), []byte("return redis.call('GET', KEYS[1])"), []byte("1"), []byte("user:42"), []byte("arg1"))
+	got := parser.feed(evalWire)
+	if len(got) != 1 || got[0].Key != "user:42" {
+		t.Fatalf("EVAL parsed = %+v, want Key=user:42", got)
+	}
+
+	// EVALSHA with numkeys=0 has empty primary key.
+	evalZero := buildRedisArray([]byte("EVALSHA"), []byte("deadbeef"), []byte("0"))
+	gotZero := parser.feed(evalZero)
+	if len(gotZero) != 1 || gotZero[0].Key != "" {
+		t.Fatalf("EVALSHA(0 keys) parsed = %+v, want empty Key", gotZero)
+	}
+
+	// Malformed frame followed by a valid pipelined command recovers cleanly.
+	malformedThenValid := append([]byte("*2\r\n!bad\r\n"), buildRedisArray([]byte("GET"), []byte("recovered"))...)
+	recParser := &redisParser{}
+	recovered := recParser.feed(malformedThenValid)
+	if len(recovered) != 1 || recovered[0].Command != "GET" || recovered[0].Key != "recovered" {
+		t.Fatalf("recovered commands = %+v, want GET recovered", recovered)
+	}
+
+	// Payload > 1MB (up to 16MB) buffers cleanly across chunks.
+	bigVal := bytes.Repeat([]byte("a"), 1500*1024)
+	bigWire := buildRedisArray([]byte("SET"), []byte("big:key"), bigVal)
+	bigParser := &redisParser{}
+	if partial := bigParser.feed(bigWire[:1100*1024]); len(partial) != 0 {
+		t.Fatalf("partial >1MB chunk produced commands: %+v", partial)
+	}
+	done := bigParser.feed(bigWire[1100*1024:])
+	if len(done) != 1 || done[0].Command != "SET" || done[0].Key != "big:key" || len(done[0].Args[1]) != len(bigVal) {
+		t.Fatalf("large payload parsed = %d cmds", len(done))
 	}
 }

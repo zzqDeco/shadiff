@@ -20,13 +20,13 @@
 ## 4. Key Implementation Details
 - `MongoHook` embeds the shared `tcpProxy` and supplies a `mongoParser` factory.
 - `mongoParser.Feed(data)` buffers fragmented TCP reads and parses complete wire messages by length header.
-- `parseOpMsg` handles OP_MSG body sections; section kind 0 is parsed as a BSON command document and section kind 1 is skipped.
-- `extractMongoCommand` recognizes `find`, `insert`, `update`, `delete`, `aggregate`, `count`, `distinct`, and `findAndModify`.
-- `simpleBSONToMap` supports a limited BSON subset sufficient for the demo/integration paths.
+- `parseOpMsg` handles OP_MSG `flagBits` bit 0 (`checksumPresent`, stripping trailing 4-byte CRC32C), Section Kind 0 (body document), and Section Kind 1 (`Document Sequence`), merging sequence slices into the command document before extraction.
+- `extractMongoCommandFromDoc` recognizes `find`, `insert`, `update`, `delete`, `aggregate`, `count`, `distinct`, `findAndModify`, `countDocuments`, `createIndexes`, `deleteIndexes`, and `drop`, extracting `Filter`, `Update`, `Documents`, and `DocCount`.
+- `simpleBSONToMap` and `simpleBSONToArray` share `parseBSONElements` to decode double, string/code/symbol, embedded document, array (`[]any`), binary, undefined/null/MinKey/MaxKey, ObjectId, boolean, UTC datetime, regex, code-with-scope, signed int32, timestamp, int64, and Decimal128 without aborting before trailing fields like `$db`.
 
 ## 5. Dependencies
 - Internal: `dbtype`, `model`.
-- External: `encoding/binary`, `encoding/json`, `time`.
+- External: `encoding/base64`, `encoding/binary`, `encoding/hex`, `encoding/json`, `fmt`, `math`, `time`.
 
 ## 6. Change Impact
 - Changes to `MongoSideEffect` require updates here and in `internal/diff/mongo.go`.

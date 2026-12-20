@@ -19,7 +19,7 @@
 - `SideEffectComparer` declares handled DB types and a comparison function.
 - `defaultSideEffectComparers` registers SQL (`mysql`, `postgres`), MongoDB, and Redis comparers.
 - `CompareSideEffects()` is the public package entrypoint used by the engine.
-- Residual side effects are counted based on DB types not claimed by registered comparers.
+- Residual side effects count unhandled DB types, handled DB entries whose typed sub-payloads (`SQL`/`Mongo`/`Redis`) are all `nil`, and non-DB side effects (emitting `DiffExternalCall` when residual effects are HTTP-only).
 - Regression tests verify registry coverage for every supported DB type, SQL/MongoDB/Redis dispatch through the registry, and residual counting for unhandled side effects.
 
 ## 5. Dependencies

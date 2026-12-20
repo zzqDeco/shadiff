@@ -34,6 +34,7 @@
 | `plan/v0.6-diff-precision-and-rules.plan.md` | Preserve 64-bit JSON number precision, fix rule wildcards/patterns/validation, canonicalize headers, and prioritize unignored errors in diff truncation | Completed |
 | `plan/v0.6-cli-output-and-reporter-consistency.plan.md` | Keep CLI stdout clean, stop mutating global flag vars, unify reporters with NO_COLOR/query/message fixes, keep utility commands read-only, and validate DB proxy specs | Completed |
 | `plan/v0.7-dbhook-sql-protocols-and-diff.plan.md` | Handle Postgres SSLRequest/TLS passthrough, filter MySQL handshake packets by seqID, quote-aware SQL normalization, and per-DB-type SQL diffing | Completed |
+| `plan/v0.7-dbhook-mongo-redis-and-diff.plan.md` | Extend lightweight in-house Mongo OP_MSG/BSON parsing and structural diff, harden Redis framing/noise filtering, and tighten residual side-effect handling | Completed |
 
 ## Phase History
 

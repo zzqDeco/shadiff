@@ -3,7 +3,10 @@ package dbhook
 import (
 	"encoding/binary"
 	"encoding/json"
+	"math"
+	"reflect"
 	"testing"
+	"time"
 
 	"shadiff/internal/model"
 )
@@ -276,5 +279,132 @@ func TestMongoCommandToJSON_WithNilOptionalFields(t *testing.T) {
 	}
 	if _, ok := parsed["documents"]; ok {
 		t.Fatal("expected no 'documents' key when Documents is nil")
+	}
+}
+
+func TestSimpleBSONToMap_ExtendedTypesAndNegativeInt32PreservesTrailingDB(t *testing.T) {
+	// Double (0x01)
+	doubleElem := append([]byte{0x01}, []byte("price\x00")...)
+	doubleBuf := make([]byte, 8)
+	binary.LittleEndian.PutUint64(doubleBuf, math.Float64bits(19.95))
+	doubleElem = append(doubleElem, doubleBuf...)
+
+	// ObjectId (0x07)
+	oidBytes := []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c}
+	oidElem := append([]byte{0x07}, []byte("_id\x00")...)
+	oidElem = append(oidElem, oidBytes...)
+
+	// UTC datetime (0x09)
+	dt := time.Date(2025, 6, 1, 12, 30, 0, 0, time.UTC)
+	dtElem := append([]byte{0x09}, []byte("createdAt\x00")...)
+	dtBuf := make([]byte, 8)
+	binary.LittleEndian.PutUint64(dtBuf, uint64(dt.UnixMilli()))
+	dtElem = append(dtElem, dtBuf...)
+
+	// Binary (0x05)
+	binElem := append([]byte{0x05}, []byte("raw\x00")...)
+	binLenBuf := make([]byte, 4)
+	binary.LittleEndian.PutUint32(binLenBuf, 3)
+	binElem = append(binElem, binLenBuf...)
+	binElem = append(binElem, 0x00, 'a', 'b', 'c')
+
+	// Regex (0x0B)
+	regexElem := append([]byte{0x0B}, []byte("pattern\x00")...)
+	regexElem = append(regexElem, []byte("^ada\x00i\x00")...)
+
+	// Array (0x04)
+	arrDoc := buildBSONDoc(buildBSONString("0", "alpha"), buildBSONString("1", "beta"))
+	arrElem := append([]byte{0x04}, []byte("tags\x00")...)
+	arrElem = append(arrElem, arrDoc...)
+
+	// Decimal128 (0x13)
+	decElem := append([]byte{0x13}, []byte("amount\x00")...)
+	decElem = append(decElem, make([]byte, 16)...)
+
+	// MinKey (0xFF) & MaxKey (0x7F)
+	minElem := append([]byte{0xFF}, []byte("min\x00")...)
+	maxElem := append([]byte{0x7F}, []byte("max\x00")...)
+
+	doc := buildBSONDoc(
+		buildBSONInt32("sortDir", -1),
+		doubleElem,
+		oidElem,
+		dtElem,
+		binElem,
+		regexElem,
+		arrElem,
+		decElem,
+		minElem,
+		maxElem,
+		buildBSONString("$db", "prod"),
+	)
+
+	got := simpleBSONToMap(doc)
+	if got == nil {
+		t.Fatal("expected non-nil map")
+	}
+	if got["sortDir"] != -1 {
+		t.Fatalf("sortDir = %v (%T), want -1", got["sortDir"], got["sortDir"])
+	}
+	if got["price"] != 19.95 {
+		t.Fatalf("price = %v, want 19.95", got["price"])
+	}
+	if got["_id"] != "ObjectId(0102030405060708090a0b0c)" {
+		t.Fatalf("_id = %v", got["_id"])
+	}
+	if got["createdAt"] != "2025-06-01T12:30:00.000Z" {
+		t.Fatalf("createdAt = %v", got["createdAt"])
+	}
+	if got["raw"] != "binary(0):YWJj" {
+		t.Fatalf("raw = %v", got["raw"])
+	}
+	if got["pattern"] != "/^ada/i" {
+		t.Fatalf("pattern = %v", got["pattern"])
+	}
+	if !reflect.DeepEqual(got["tags"], []any{"alpha", "beta"}) {
+		t.Fatalf("tags = %#v, want [alpha beta]", got["tags"])
+	}
+	if got["$db"] != "prod" {
+		t.Fatalf("$db = %v, want prod (must not truncate after extended BSON types)", got["$db"])
+	}
+}
+
+func TestParseOpMsg_DocumentSequenceAndChecksumFlag(t *testing.T) {
+	// Section Kind 0: {"insert": "users", "$db": "app"}
+	cmdDoc := buildBSONDoc(
+		buildBSONString("insert", "users"),
+		buildBSONString("$db", "app"),
+	)
+	// Section Kind 1: identifier "documents\x00" + two inserted BSON documents
+	doc1 := buildBSONDoc(buildBSONString("name", "ada"))
+	doc2 := buildBSONDoc(buildBSONString("name", "grace"))
+	seqPayload := append([]byte("documents\x00"), doc1...)
+	seqPayload = append(seqPayload, doc2...)
+	seqLenBuf := make([]byte, 4)
+	binary.LittleEndian.PutUint32(seqLenBuf, uint32(4+len(seqPayload)))
+
+	body := make([]byte, 4)
+	binary.LittleEndian.PutUint32(body[0:4], opMsgFlagChecksum) // bit 0 checksumPresent
+	body = append(body, 0)                                      // kind 0
+	body = append(body, cmdDoc...)
+	body = append(body, 1) // kind 1
+	body = append(body, seqLenBuf...)
+	body = append(body, seqPayload...)
+	body = append(body, 0xde, 0xad, 0xbe, 0xef) // trailing 4-byte CRC32C checksum
+
+	effects := parseOpMsg(body)
+	if len(effects) != 1 {
+		t.Fatalf("effect count = %d, want 1: %+v", len(effects), effects)
+	}
+	m := effects[0].Mongo()
+	if m.Operation != "insert" || m.Collection != "users" || m.Database != "app" {
+		t.Fatalf("unexpected mongo payload: %+v", m)
+	}
+	if m.DocCount != 2 {
+		t.Fatalf("DocCount = %d, want 2", m.DocCount)
+	}
+	docs, ok := m.Documents.([]any)
+	if !ok || len(docs) != 2 {
+		t.Fatalf("Documents = %#v, want 2-element slice", m.Documents)
 	}
 }
