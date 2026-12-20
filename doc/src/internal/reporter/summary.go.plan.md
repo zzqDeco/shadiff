@@ -18,7 +18,7 @@
 ## 4. Key Implementation Details
 - `SummarizeDifferences()` skips ignored differences from category counts and increments `Ignored`.
 - HTTP includes status, header, body, and body-field differences.
-- SQL includes query differences and SQL query-count differences.
+- SQL includes query differences and SQL query-count differences (`sideEffects.db` and `sideEffects.db.<dbType>`).
 - MongoDB and Redis map to their protocol-specific difference kinds.
 - Residual or unrecognized side-effect differences are counted as `UnknownSideEffect`.
 

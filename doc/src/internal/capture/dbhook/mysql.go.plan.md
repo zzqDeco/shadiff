@@ -30,18 +30,15 @@
 - Protocol constants:
   - `mysqlComQuery` (0x03) -- COM_QUERY command byte.
   - `mysqlComStmtPrepare` (0x16) -- COM_STMT_PREPARE command byte.
-  - `mysqlComStmtExecute` (0x17) -- COM_STMT_EXECUTE command byte (defined but not actively captured).
 - Key behaviors:
-  - `mysqlParser` extracts the 3-byte little-endian payload length, 1-byte sequence number, and 1-byte command byte. For `COM_QUERY` and `COM_STMT_PREPARE`, the payload is interpreted as a SQL string.
+  - `mysqlParser` extracts the 3-byte little-endian payload length via `readMySQLPacketLength` (using bit shifts without mutating the input slice), checks `sequence_id == 0` (filtering out `HandshakeResponse41` / `SSLRequest` / auth continuation packets with `seqID >= 1`), and captures `COM_QUERY` and `COM_STMT_PREPARE` SQL payloads.
   - Fragmented reads and multiple packets in one read are handled by the parser buffer.
-  - `COM_STMT_EXECUTE` is defined as a constant but not actively captured because the execute payload contains binary parameter data, not a readable SQL string.
-  - The helper function `readMySQLPacketLength` exists but is not used by the main sniffing path (uses inline parsing instead).
 
 ## 5. Dependencies
 - Internal:
   - `shadiff/internal/dbtype` -- MySQL type constant.
   - `shadiff/internal/model` -- typed side-effect constructors.
-- External: `encoding/binary`, `time`.
+- External: `time`.
 
 ## 6. Change Impact
 - `internal/capture/dbhook/hook.go` -- Constructor registry calls `NewMySQLHook`; constructor signature changes require a corresponding update.

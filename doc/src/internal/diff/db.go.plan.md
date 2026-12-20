@@ -18,13 +18,13 @@
 ## 4. Key Implementation Details
 - Structs/interfaces: None (package-level functions only).
 - Exported functions/methods:
-  - `CompareDBSideEffects(original, replay)` -- compares SQL side effects:
-    1. Filters both slices to include only typed SQL payloads for `mysql` and `postgres`.
-    2. Compares query counts between original and replay.
-    3. Pairs queries by order (index) and compares normalized SQL statements.
+  - `CompareDBSideEffects(original, replay)` -- compares SQL side effects grouped by DB type (`mysql`, `postgres`):
+    1. Filters MySQL and PostgreSQL typed SQL payloads independently.
+    2. When both `mysql` and `postgres` appear in a record pair, compares each DB type under `sideEffects.db.mysql` and `sideEffects.db.postgres` so queries never cross-compare across engines; when at most one SQL DB type is active, preserves `sideEffects.db` paths.
+    3. Compares query counts and pairs statements by order within each group using `normalizeSQL`.
     4. Returns differences with `DiffDBQueryCount` or `DiffDBQuery` kinds.
 - Unexported functions/methods:
-  - `normalizeSQL(sql)` -- normalizes SQL for comparison by trimming whitespace, collapsing multiple spaces, and converting to uppercase.
+  - `normalizeSQL(sql)` -- quote-aware normalizer that collapses whitespace and uppercases SQL keywords outside quotes while preserving exact case and whitespace inside `'...'`, `"..."`, and `` `...` `` literals (including doubled-quote and backslash escapes).
   - `filterByType(effects, dbTypes...)` -- filters side effects where `Type == SideEffectDB`, the database type matches, and `database.sql` is present.
 - Key behaviors:
   - SQL normalization enables comparison that ignores formatting differences (whitespace, casing).

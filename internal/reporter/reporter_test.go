@@ -487,6 +487,7 @@ func TestSummarizeDifferences_GroupsReportCategories(t *testing.T) {
 			{Kind: model.DiffBodyField},
 			{Kind: model.DiffDBQuery},
 			{Kind: model.DiffDBQueryCount, Path: "sideEffects.db"},
+			{Kind: model.DiffDBQueryCount, Path: "sideEffects.db.postgres"},
 			{Kind: model.DiffMongoOp},
 			{Kind: model.DiffRedisCommand},
 			{Kind: model.DiffRedisCount},
@@ -496,7 +497,7 @@ func TestSummarizeDifferences_GroupsReportCategories(t *testing.T) {
 	}}
 
 	summary := SummarizeDifferences(results)
-	if summary.HTTP != 2 || summary.SQL != 2 || summary.MongoDB != 1 || summary.Redis != 2 || summary.UnknownSideEffect != 1 || summary.Ignored != 1 {
+	if summary.HTTP != 2 || summary.SQL != 3 || summary.MongoDB != 1 || summary.Redis != 2 || summary.UnknownSideEffect != 1 || summary.Ignored != 1 {
 		t.Fatalf("SummarizeDifferences() = %+v", summary)
 	}
 }

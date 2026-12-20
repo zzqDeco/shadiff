@@ -102,3 +102,65 @@ func TestMySQLHook_StartStopLifecycle(t *testing.T) {
 		t.Fatalf("Stop() error: %v", err)
 	}
 }
+
+func TestPostgresParser_SSLRequestFollowedByStartupAndQuery(t *testing.T) {
+	sslReq := make([]byte, 8)
+	binary.BigEndian.PutUint32(sslReq[0:4], 8)
+	binary.BigEndian.PutUint32(sslReq[4:8], pgSSLRequestCode)
+
+	parser := &postgresParser{startup: true}
+	wire := append(sslReq, buildPGStartupMessage()...)
+	wire = append(wire, buildPGQueryMessage("SELECT 99")...)
+
+	effects := parser.Feed(wire)
+	if len(effects) != 1 {
+		t.Fatalf("effect count = %d, want 1: %+v", len(effects), effects)
+	}
+	if effects[0].SQL().Query != "SELECT 99" {
+		t.Fatalf("query = %q, want %q", effects[0].SQL().Query, "SELECT 99")
+	}
+}
+
+func TestPostgresParser_TLSUpgradeEntersPassthrough(t *testing.T) {
+	sslReq := make([]byte, 8)
+	binary.BigEndian.PutUint32(sslReq[0:4], 8)
+	binary.BigEndian.PutUint32(sslReq[4:8], pgSSLRequestCode)
+
+	parser := &postgresParser{startup: true}
+	_ = parser.Feed(sslReq)
+	// TLS 1.2 ClientHello header: 0x16 0x03 0x01 ...
+	if effects := parser.Feed([]byte{0x16, 0x03, 0x01, 0x00, 0x10, 'Q', 0, 0, 0, 12, 'S', 'E', 'L', 'E', 'C', 'T', ' ', '1', 0}); len(effects) != 0 {
+		t.Fatalf("TLS traffic should produce 0 effects, got %+v", effects)
+	}
+	if !parser.passthrough {
+		t.Fatal("expected postgresParser to enter passthrough mode on TLS handshake")
+	}
+	if effects := parser.Feed(buildPGQueryMessage("SELECT 1")); len(effects) != 0 {
+		t.Fatalf("subsequent bytes in passthrough mode should produce 0 effects, got %+v", effects)
+	}
+}
+
+func TestMySQLParser_IgnoresHandshakeAndNonZeroSeqID(t *testing.T) {
+	// HandshakeResponse41 packet has sequence_id = 1; even if first payload byte is 0x03 (COM_QUERY), it must be ignored.
+	handshake := []byte{5, 0, 0, 1, mysqlComQuery, 'a', 'u', 't', 'h'}
+	query := buildMySQLQueryPacket("SELECT 7")
+
+	parser := &mysqlParser{}
+	effects := parser.Feed(append(handshake, query...))
+	if len(effects) != 1 {
+		t.Fatalf("effect count = %d, want 1: %+v", len(effects), effects)
+	}
+	if effects[0].SQL().Query != "SELECT 7" {
+		t.Fatalf("query = %q, want %q", effects[0].SQL().Query, "SELECT 7")
+	}
+}
+
+func TestReadMySQLPacketLength_DoesNotMutateInput(t *testing.T) {
+	buf := []byte{0x09, 0x01, 0x00, 0x7f}
+	if got := readMySQLPacketLength(buf); got != 265 {
+		t.Fatalf("readMySQLPacketLength() = %d, want 265", got)
+	}
+	if buf[3] != 0x7f {
+		t.Fatalf("buf[3] mutated to 0x%x, want 0x7f", buf[3])
+	}
+}

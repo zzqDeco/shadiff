@@ -93,6 +93,29 @@ func TestPostgresDBProxyCapturesRealQuery(t *testing.T) {
 	if effect.Type != model.SideEffectDB {
 		t.Fatalf("effect type = %q, want %q", effect.Type, model.SideEffectDB)
 	}
+
+	// Verify sslmode=prefer (which sends an 8-byte SSLRequest before StartupMessage) also captures queries cleanly.
+	preferDSN := fmt.Sprintf("postgres://postgres:%s@%s/%s?sslmode=prefer", mysqlPassword, proxyAddr, dbName)
+	preferDB := openSQL(t, "postgres", preferDSN)
+	defer preferDB.Close()
+
+	const preferMarker = "shadiff_postgres_ssl_prefer"
+	var preferGot int
+	if err := preferDB.QueryRowContext(ctx, "SELECT 44 /* "+preferMarker+" */").Scan(&preferGot); err != nil {
+		t.Fatalf("postgres sslmode=prefer query through proxy failed: %v", err)
+	}
+	if preferGot != 44 {
+		t.Fatalf("postgres sslmode=prefer query result = %d, want 44", preferGot)
+	}
+
+	flushGroup(t, group)
+	preferEffect := waitForEffect(t, sink, func(effect model.SideEffect) bool {
+		sql := effect.SQL()
+		return effect.DatabaseType() == "postgres" && sql != nil && strings.Contains(sql.Query, preferMarker)
+	})
+	if preferEffect.Type != model.SideEffectDB {
+		t.Fatalf("prefer effect type = %q, want %q", preferEffect.Type, model.SideEffectDB)
+	}
 }
 
 func TestMongoDBProxyCapturesRealCommands(t *testing.T) {
