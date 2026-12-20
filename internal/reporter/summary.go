@@ -1,6 +1,10 @@
 package reporter
 
-import "shadiff/internal/model"
+import (
+	"strings"
+
+	"shadiff/internal/model"
+)
 
 // DifferenceSummary groups differences into operator-facing categories.
 type DifferenceSummary struct {
@@ -32,7 +36,7 @@ func SummarizeDifferences(results []model.DiffResult) DifferenceSummary {
 			case model.DiffDBQuery:
 				summary.SQL++
 			case model.DiffDBQueryCount:
-				if diff.Path == "sideEffects.db" {
+				if diff.Path == "sideEffects.db" || strings.HasPrefix(diff.Path, "sideEffects.db.") {
 					summary.SQL++
 				} else {
 					summary.UnknownSideEffect++

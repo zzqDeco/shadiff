@@ -133,3 +133,47 @@ func TestNormalizeSQL(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeSQL_PreservesQuotedLiteralCaseAndSpaces(t *testing.T) {
+	orig := "select  name  from users where name = 'Alice  Smith' and tag = \"Dev  Team\""
+	same := "SELECT name FROM users WHERE name = 'Alice  Smith' AND tag = \"Dev  Team\""
+	diffCase := "SELECT name FROM users WHERE name = 'alice  smith' AND tag = \"Dev  Team\""
+
+	if normalizeSQL(orig) != normalizeSQL(same) {
+		t.Fatalf("expected equivalent SQL to match:\n%q\nvs\n%q", normalizeSQL(orig), normalizeSQL(same))
+	}
+	if normalizeSQL(orig) == normalizeSQL(diffCase) {
+		t.Fatalf("expected literal case difference to be preserved: %q", normalizeSQL(orig))
+	}
+
+	escaped := normalizeSQL("select 'it''s  OK' from dual")
+	if escaped != "SELECT 'it''s  OK' FROM DUAL" {
+		t.Fatalf("escaped literal = %q", escaped)
+	}
+}
+
+func TestCompareDBSideEffects_GroupsByDBTypeWhenBothPresent(t *testing.T) {
+	original := []model.SideEffect{
+		testSQLSideEffect("mysql", "SELECT name FROM users"),
+		testSQLSideEffect("postgres", "SELECT tier FROM accounts"),
+	}
+	// Reversed execution order across mysql/postgres should still match because each DB type compares independently.
+	replaySame := []model.SideEffect{
+		testSQLSideEffect("postgres", "SELECT tier FROM accounts"),
+		testSQLSideEffect("mysql", "SELECT name FROM users"),
+	}
+	if diffs := CompareDBSideEffects(original, replaySame); len(diffs) != 0 {
+		t.Fatalf("expected 0 diffs when mysql and postgres queries match independently, got %+v", diffs)
+	}
+
+	// Count mismatch in postgres only should be scoped under sideEffects.db.postgres.
+	replayExtraPG := []model.SideEffect{
+		testSQLSideEffect("mysql", "SELECT name FROM users"),
+		testSQLSideEffect("postgres", "SELECT tier FROM accounts"),
+		testSQLSideEffect("postgres", "SELECT 2"),
+	}
+	diffs := CompareDBSideEffects(original, replayExtraPG)
+	if len(diffs) != 1 || diffs[0].Kind != model.DiffDBQueryCount || diffs[0].Path != "sideEffects.db.postgres" {
+		t.Fatalf("unexpected grouped diffs: %+v", diffs)
+	}
+}

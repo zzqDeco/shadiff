@@ -13,16 +13,19 @@ type PostgresHook struct {
 	*tcpProxy
 }
 
-// PostgreSQL frontend message types.
+// PostgreSQL frontend message types and negotiation codes.
 const (
 	pgMsgQuery            = 'Q' // Simple Query
 	pgMsgParse            = 'P' // Extended Query: Parse
+	pgSSLRequestCode      = 80877103
+	pgGSSENCRequestCode   = 80877104
 	maxPostgresMessageLen = 16 * 1024 * 1024
 )
 
 type postgresParser struct {
-	buf     []byte
-	startup bool
+	buf         []byte
+	startup     bool
+	passthrough bool
 }
 
 func NewPostgresHook(listenAddr, targetAddr string) *PostgresHook {
@@ -34,10 +37,22 @@ func NewPostgresHook(listenAddr, targetAddr string) *PostgresHook {
 }
 
 func (p *postgresParser) Feed(data []byte) []model.SideEffect {
+	if p.passthrough {
+		p.buf = nil
+		return nil
+	}
+
 	p.buf = append(p.buf, data...)
 
 	var effects []model.SideEffect
 	for {
+		if len(p.buf) >= 3 && p.buf[0] == 0x16 && p.buf[1] == 0x03 {
+			// Connection upgraded to TLS; stop parsing encrypted payload bytes.
+			p.passthrough = true
+			p.buf = nil
+			return effects
+		}
+
 		if p.startup {
 			if len(p.buf) < 4 {
 				break
@@ -51,7 +66,12 @@ func (p *postgresParser) Feed(data []byte) []model.SideEffect {
 			if len(p.buf) < msgLen {
 				break
 			}
+			code := binary.BigEndian.Uint32(p.buf[4:8])
 			p.buf = p.buf[msgLen:]
+			if msgLen == 8 && (code == pgSSLRequestCode || code == pgGSSENCRequestCode) {
+				// SSLRequest / GSSENCRequest precedes the real StartupMessage.
+				continue
+			}
 			p.startup = false
 			continue
 		}

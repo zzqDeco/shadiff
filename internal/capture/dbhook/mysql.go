@@ -1,7 +1,6 @@
 package dbhook
 
 import (
-	"encoding/binary"
 	"time"
 
 	"shadiff/internal/dbtype"
@@ -17,7 +16,6 @@ type MySQLHook struct {
 const (
 	mysqlComQuery       = 0x03
 	mysqlComStmtPrepare = 0x16
-	mysqlComStmtExecute = 0x17
 	maxMySQLPacketSize  = 16 * 1024 * 1024
 )
 
@@ -38,7 +36,7 @@ func (p *mysqlParser) Feed(data []byte) []model.SideEffect {
 
 	var effects []model.SideEffect
 	for len(p.buf) >= 4 {
-		payloadLen := int(uint32(p.buf[0]) | uint32(p.buf[1])<<8 | uint32(p.buf[2])<<16)
+		payloadLen := readMySQLPacketLength(p.buf)
 		if payloadLen < 1 {
 			p.buf = p.buf[4:]
 			continue
@@ -52,11 +50,15 @@ func (p *mysqlParser) Feed(data []byte) []model.SideEffect {
 			break
 		}
 
-		commandByte := p.buf[4]
-		payload := p.buf[5:packetLen]
-		switch commandByte {
-		case mysqlComQuery, mysqlComStmtPrepare:
-			effects = append(effects, model.NewSQLSideEffect(dbtype.MySQL, string(payload), time.Now().UnixMilli()))
+		// Client command packets (COM_QUERY, COM_STMT_PREPARE) always begin with sequence_id == 0.
+		// HandshakeResponse41 / SSLRequest / auth continuation packets use sequence_id >= 1.
+		if p.buf[3] == 0 {
+			commandByte := p.buf[4]
+			payload := p.buf[5:packetLen]
+			switch commandByte {
+			case mysqlComQuery, mysqlComStmtPrepare:
+				effects = append(effects, model.NewSQLSideEffect(dbtype.MySQL, string(payload), time.Now().UnixMilli()))
+			}
 		}
 
 		p.buf = p.buf[packetLen:]
@@ -68,10 +70,10 @@ func (p *mysqlParser) Feed(data []byte) []model.SideEffect {
 	return effects
 }
 
-// readMySQLPacketLength reads the MySQL packet length (helper function).
+// readMySQLPacketLength reads the 3-byte little-endian MySQL packet length without mutating data.
 func readMySQLPacketLength(data []byte) int {
 	if len(data) < 3 {
 		return 0
 	}
-	return int(binary.LittleEndian.Uint32(append(data[:3], 0)))
+	return int(uint32(data[0]) | uint32(data[1])<<8 | uint32(data[2])<<16)
 }
