@@ -23,7 +23,7 @@
   - `DBProxyConfig` -- Fields: `Type` (mysql/postgres/mongo/redis), `ListenAddr`, `TargetAddr`.
   - `ReplayConfig` -- Fields: `Concurrency`, `Timeout` (duration string), `RetryCount`, `DelayMs`, `DBProxies` (slice of DBProxyConfig for replay-time DB side-effect capture).
   - `DiffConfig` -- Fields: `IgnoreHeaders`, `IgnoreOrder` (JSON array order), `MaxDiffs`, `Rules` (slice of Rule), `RulesFile` (external rules file path).
-  - `Rule` -- Diff rule definition. Fields: `Name`, `Kind` (ignore/transform/custom), `Paths` (glob-capable JSON paths), `Pattern` (regex, optional), `Matcher` (custom matcher name, optional).
+  - `Rule` -- Diff rule definition. Fields: `Name`, `Kind` (ignore/custom), `Paths` (glob-capable JSON paths), `Pattern` (regex, optional), `Matcher` (custom matcher name, optional), `Tolerance` (optional `*float64` override for `numeric_tolerance`).
   - `StorageConfig` -- Fields: `DataDir` (default ~/.shadiff), `MaxSessions`.
   - `LogConfig` -- Fields: `Level` (debug/info/warn/error), `LogDir`.
 - Exported functions/methods:

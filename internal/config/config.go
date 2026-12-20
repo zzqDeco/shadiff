@@ -44,11 +44,12 @@ type DiffConfig struct {
 
 // Rule defines a diff rule.
 type Rule struct {
-	Name    string   `json:"name"`    // Rule name
-	Kind    string   `json:"kind"`    // ignore / transform / custom
-	Paths   []string `json:"paths"`   // JSON paths to match (supports glob)
-	Pattern string   `json:"pattern"` // Value regex match (optional)
-	Matcher string   `json:"matcher"` // Custom matcher name (optional)
+	Name      string   `json:"name"`                // Rule name
+	Kind      string   `json:"kind"`                // ignore / custom
+	Paths     []string `json:"paths"`               // JSON paths to match (supports glob)
+	Pattern   string   `json:"pattern"`             // Value regex match (optional)
+	Matcher   string   `json:"matcher"`             // Custom matcher name (optional)
+	Tolerance *float64 `json:"tolerance,omitempty"` // Numeric tolerance override for numeric_tolerance matcher (optional)
 }
 
 // StorageConfig holds storage settings.

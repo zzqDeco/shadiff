@@ -18,21 +18,22 @@
 ## 4. Key Implementation Details
 - Structs/interfaces:
   - `Matcher` -- interface with `Name() string` and `Match(path, expected, actual) (bool, error)` for custom comparison logic.
-  - `Rule` -- struct with `Name`, `Kind` ("ignore" or "custom"), `Paths` (wildcard patterns), `Pattern` (value regex, optional), `Matcher` (matcher name, optional). Supports JSON and YAML tags.
-  - `RuleSet` -- collection of `Rule` entries, registered `Matcher` instances (by name), and pre-compiled path regex patterns.
+  - `Rule` -- struct with `Name`, `Kind` ("ignore" or "custom"), `Paths` (wildcard patterns), `Pattern` (value regex, optional), `Matcher` (matcher name, optional), `Tolerance` (optional `*float64` override for `numeric_tolerance`). Supports JSON and YAML tags.
+  - `RuleSet` -- collection of `Rule` entries, registered `Matcher` instances (by name), pre-compiled path regex patterns, and pre-compiled optional value regex patterns.
   - `TimestampMatcher` -- matches values that look like ISO-8601 timestamps on both sides.
   - `UUIDMatcher` -- matches values that look like UUIDs on both sides.
   - `NumericToleranceMatcher` -- matches numeric values within a configurable `Tolerance`.
 - Exported functions/methods:
-  - `NewRuleSet(rules, matchers...)` -- creates a `RuleSet`, registers matchers by name, and pre-compiles path wildcard patterns to regexps.
-  - `RuleSet.Apply(diffs)` -- iterates all differences, checking each against all rules. For "ignore" rules, marks the diff as ignored. For "custom" rules, invokes the named matcher and marks ignored if it returns true.
+  - `NewRuleSet(rules, matchers...)` -- creates a `RuleSet`, registers matchers by name, and pre-compiles path wildcard patterns and optional value regex patterns.
+  - `ValidateRules(rules)` -- validates rule kind (`ignore`/`custom`), non-empty paths, regex syntax for `Pattern`, known custom matcher names, and non-negative `Tolerance`.
+  - `RuleSet.Apply(diffs)` -- iterates all differences, checking each against rules in order and stopping at the first matching rule. For `"ignore"` rules, evaluates optional `Pattern` against expected/actual values before marking ignored. For `"custom"` rules, invokes the named matcher (applying per-rule `Tolerance` when set for `numeric_tolerance`).
   - `DefaultRules()` -- returns a pre-configured `RuleSet` with timestamp ignore rules and request-ID header ignore rules, plus all three built-in matchers.
   - `DefaultIgnoreHeaders()` -- returns `[]string` of headers to skip during comparison: `Date`, `X-Request-Id`, `X-Trace-Id`, `Server`, `Content-Length`.
   - `FormatDiffSummary(results)` -- computes aggregate statistics: total, match, diff, ignore, and error counts plus match rate.
   - `FormatPath(prefix, parts...)` -- builds dot-separated diff paths.
 - Unexported functions/methods:
   - `matchesPath(rule, diffPath)` -- checks if a diff path matches any of a rule's compiled path patterns.
-  - `pathToRegexp(pattern)` -- converts wildcard path patterns to regex: `*` matches single level, `**` matches multiple levels, `[*]` matches array indices.
+  - `pathToRegexp(pattern)` -- converts wildcard path patterns to regex using sentinel placeholders so `[*]` compiles strictly to `\[\d+\]` and `**` compiles to `.*` before single-level `*` expansion (`[^.]*`).
   - `looksLikeTimestamp(s)` -- tests string against `^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}` pattern.
   - `looksLikeUUID(s)` -- tests string against standard UUID v4 regex pattern.
   - `toFloat64(v)` -- converts `float64`, `float32`, `int`, `int64`, and `json.Number` to `float64`. Shared with `json.go`.
@@ -55,7 +56,7 @@
 - `FormatPath` is used by `compareObjects` in `json.go` for building diff paths.
 
 ## 7. Maintenance Notes
-- The `Pattern` field on `Rule` (value regex) is declared but not currently used in `Apply`; implement value-pattern matching if needed.
+- `Rule.Pattern` is pre-compiled and evaluated on `"ignore"` rules against stringified values; `ValidateRules` rejects malformed regexes and unknown rule kinds/matchers on load.
 - Consider adding rule priority or explicit ordering guarantees for overlapping path patterns.
 - The `toFloat64` function does not handle `uint`, `int32`, or other numeric types; extend if the model evolves.
 - Pre-compiled regexps are cached by the original path string; duplicate path strings across rules will share the same compiled pattern.

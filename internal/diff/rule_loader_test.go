@@ -72,3 +72,51 @@ func TestEngine_LimitDiffs(t *testing.T) {
 		t.Fatalf("unexpected synthetic diff: %+v", limited[1])
 	}
 }
+
+func TestLoadRulesFile_RejectsInvalidRules(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "invalid.json")
+	if err := os.WriteFile(path, []byte(`[{"name":"bad","kind":"transform","paths":["body.id"]}]`), 0644); err != nil {
+		t.Fatalf("write invalid rules: %v", err)
+	}
+	if _, err := LoadRulesFile(path); err == nil {
+		t.Fatal("expected invalid rule kind to fail LoadRulesFile")
+	}
+}
+
+func TestRulesFromConfig_CopiesTolerance(t *testing.T) {
+	tol := 0.25
+	converted := RulesFromConfig([]config.Rule{
+		{Name: "tol", Kind: "custom", Paths: []string{"body.x"}, Matcher: "numeric_tolerance", Tolerance: &tol},
+	})
+	if len(converted) != 1 || converted[0].Tolerance == nil || *converted[0].Tolerance != 0.25 {
+		t.Fatalf("converted tolerance = %+v, want 0.25", converted)
+	}
+	tol = 9.9
+	if *converted[0].Tolerance != 0.25 {
+		t.Fatal("expected converted tolerance pointer to be cloned")
+	}
+}
+
+func TestEngine_LimitDiffs_PrioritizesUnignoredErrors(t *testing.T) {
+	engine := &Engine{maxDiffs: 2}
+	diffs := []model.Difference{
+		{Path: "body.ignored1", Severity: model.SeverityError, Ignored: true},
+		{Path: "body.ignored2", Severity: model.SeverityError, Ignored: true},
+		{Path: "headers.X-Warn", Severity: model.SeverityWarning},
+		{Path: "body.realError", Severity: model.SeverityError},
+	}
+
+	limited := engine.limitDiffs(diffs, false)
+	if len(limited) != 3 {
+		t.Fatalf("len(limited) = %d, want 3 (2 kept + truncation marker)", len(limited))
+	}
+	if limited[0].Path != "body.realError" {
+		t.Fatalf("limited[0].Path = %q, want body.realError", limited[0].Path)
+	}
+	if limited[1].Path != "headers.X-Warn" {
+		t.Fatalf("limited[1].Path = %q, want headers.X-Warn", limited[1].Path)
+	}
+	if limited[2].Message != "differences truncated after 2 items" {
+		t.Fatalf("limited[2] = %+v, want truncation notice", limited[2])
+	}
+}

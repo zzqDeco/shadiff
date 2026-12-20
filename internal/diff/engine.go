@@ -2,6 +2,9 @@ package diff
 
 import (
 	"fmt"
+	"net/textproto"
+	"slices"
+	"sort"
 
 	"shadiff/internal/logger"
 	"shadiff/internal/model"
@@ -29,13 +32,13 @@ type EngineConfig struct {
 
 // NewEngine creates a diff engine
 func NewEngine(store *storage.FileStore, cfg EngineConfig) *Engine {
-	// Build the set of headers to ignore
+	// Build the set of headers to ignore (canonicalized for case-insensitive matching)
 	ignoreHeaders := make(map[string]bool)
 	for _, h := range DefaultIgnoreHeaders() {
-		ignoreHeaders[h] = true
+		ignoreHeaders[textproto.CanonicalMIMEHeaderKey(h)] = true
 	}
 	for _, h := range cfg.IgnoreHeaders {
-		ignoreHeaders[h] = true
+		ignoreHeaders[textproto.CanonicalMIMEHeaderKey(h)] = true
 	}
 
 	// Merge default rules with custom rules.
@@ -56,7 +59,7 @@ func NewEngine(store *storage.FileStore, cfg EngineConfig) *Engine {
 		store:         store,
 		sessionID:     cfg.SessionID,
 		ruleSet:       ruleSet,
-		jsonDiffer:    &JSONDiffer{IgnoreOrder: cfg.IgnoreOrder},
+		jsonDiffer:    &JSONDiffer{IgnoreOrder: cfg.IgnoreOrder, RuleSet: ruleSet},
 		maxDiffs:      maxDiffs,
 		ignoreHeaders: ignoreHeaders,
 	}
@@ -203,7 +206,29 @@ func (e *Engine) limitDiffs(diffs []model.Difference, match bool) []model.Differ
 		return diffs
 	}
 
-	limited := append([]model.Difference(nil), diffs[:e.maxDiffs]...)
+	// Prioritize unignored errors first, then unignored warnings/info, then ignored diffs.
+	var (
+		errorsList []model.Difference
+		otherList  []model.Difference
+		ignored    []model.Difference
+	)
+	for _, d := range diffs {
+		switch {
+		case d.Ignored:
+			ignored = append(ignored, d)
+		case d.Severity == model.SeverityError:
+			errorsList = append(errorsList, d)
+		default:
+			otherList = append(otherList, d)
+		}
+	}
+
+	ordered := make([]model.Difference, 0, len(diffs))
+	ordered = append(ordered, errorsList...)
+	ordered = append(ordered, otherList...)
+	ordered = append(ordered, ignored...)
+
+	limited := append([]model.Difference(nil), ordered[:e.maxDiffs]...)
 	limited = append(limited, model.Difference{
 		Kind:     model.DiffBody,
 		Message:  fmt.Sprintf("differences truncated after %d items", e.maxDiffs),
@@ -213,16 +238,34 @@ func (e *Engine) limitDiffs(diffs []model.Difference, match bool) []model.Differ
 	return limited
 }
 
-// compareHeaders compares response headers
+// compareHeaders compares response headers case-insensitively and symmetrically.
 func (e *Engine) compareHeaders(expected, actual map[string][]string) []model.Difference {
-	var diffs []model.Difference
+	expCanon := canonicalizeHeaders(expected)
+	actCanon := canonicalizeHeaders(actual)
 
-	for k, ev := range expected {
+	allKeysMap := make(map[string]struct{}, len(expCanon)+len(actCanon))
+	for k := range expCanon {
+		allKeysMap[k] = struct{}{}
+	}
+	for k := range actCanon {
+		allKeysMap[k] = struct{}{}
+	}
+
+	keys := make([]string, 0, len(allKeysMap))
+	for k := range allKeysMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	var diffs []model.Difference
+	for _, k := range keys {
 		if e.ignoreHeaders[k] {
 			continue
 		}
-		av, exists := actual[k]
-		if !exists {
+		ev, eExists := expCanon[k]
+		av, aExists := actCanon[k]
+		switch {
+		case eExists && !aExists:
 			diffs = append(diffs, model.Difference{
 				Kind:     model.DiffHeader,
 				Path:     fmt.Sprintf("headers.%s", k),
@@ -231,7 +274,16 @@ func (e *Engine) compareHeaders(expected, actual map[string][]string) []model.Di
 				Message:  fmt.Sprintf("response header missing: %s", k),
 				Severity: model.SeverityWarning,
 			})
-		} else if fmt.Sprintf("%v", ev) != fmt.Sprintf("%v", av) {
+		case !eExists && aExists:
+			diffs = append(diffs, model.Difference{
+				Kind:     model.DiffHeader,
+				Path:     fmt.Sprintf("headers.%s", k),
+				Expected: nil,
+				Actual:   av,
+				Message:  fmt.Sprintf("extra response header: %s", k),
+				Severity: model.SeverityWarning,
+			})
+		case !slices.Equal(ev, av):
 			diffs = append(diffs, model.Difference{
 				Kind:     model.DiffHeader,
 				Path:     fmt.Sprintf("headers.%s", k),
@@ -244,4 +296,22 @@ func (e *Engine) compareHeaders(expected, actual map[string][]string) []model.Di
 	}
 
 	return diffs
+}
+
+func canonicalizeHeaders(headers map[string][]string) map[string][]string {
+	if len(headers) == 0 {
+		return nil
+	}
+	rawKeys := make([]string, 0, len(headers))
+	for k := range headers {
+		rawKeys = append(rawKeys, k)
+	}
+	sort.Strings(rawKeys)
+
+	result := make(map[string][]string, len(headers))
+	for _, k := range rawKeys {
+		canon := textproto.CanonicalMIMEHeaderKey(k)
+		result[canon] = append(result[canon], headers[k]...)
+	}
+	return result
 }
