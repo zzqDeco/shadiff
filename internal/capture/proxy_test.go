@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"net/http"
@@ -395,5 +396,106 @@ func TestProxy_PreservesTargetBasePathPrefix(t *testing.T) {
 	}
 	if len(records) != 1 || records[0].Request.Path != "/users/42" {
 		t.Fatalf("recorded path = %+v, want /users/42", records)
+	}
+}
+
+func TestProxy_StreamsSSEViaFlusherAndCapturesBody(t *testing.T) {
+	chunk1Received := make(chan struct{})
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Error("upstream writer does not implement http.Flusher")
+			return
+		}
+		_, _ = w.Write([]byte("data: first\n\n"))
+		flusher.Flush()
+
+		select {
+		case <-chunk1Received:
+		case <-time.After(2 * time.Second):
+			t.Error("timed out waiting for client to receive flushed SSE chunk")
+			return
+		}
+		_, _ = w.Write([]byte("data: second\n\n"))
+		flusher.Flush()
+	}))
+	defer target.Close()
+
+	store, session := newProxyTestStore(t)
+	recorder := NewRecorder(session.ID, store)
+	defer recorder.Stop()
+
+	proxy, err := NewProxy(target.URL, recorder, ProxyOptions{MaxBodySize: 1024})
+	if err != nil {
+		t.Fatalf("NewProxy() error: %v", err)
+	}
+	proxyServer := httptest.NewServer(proxy)
+	defer proxyServer.Close()
+
+	resp, err := http.Get(proxyServer.URL + "/events")
+	if err != nil {
+		t.Fatalf("http.Get() error: %v", err)
+	}
+	defer resp.Body.Close()
+
+	reader := bufio.NewReader(resp.Body)
+	firstLine, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("ReadString(first) error: %v", err)
+	}
+	if firstLine != "data: first\n" {
+		t.Fatalf("firstLine = %q, want %q", firstLine, "data: first\n")
+	}
+	close(chunk1Received)
+
+	rest, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("ReadAll(rest) error: %v", err)
+	}
+	if !strings.Contains(string(rest), "data: second") {
+		t.Fatalf("rest = %q, want data: second", string(rest))
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		records, err := store.ListRecords(session.ID)
+		if err != nil {
+			t.Fatalf("ListRecords() error: %v", err)
+		}
+		if len(records) == 1 {
+			wantBody := "data: first\n\ndata: second\n\n"
+			if string(records[0].Response.Body) != wantBody {
+				t.Fatalf("recorded body = %q, want %q", string(records[0].Response.Body), wantBody)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for streamed record; got %d", len(records))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestResponseRecorder_ImplicitWriteLocksStatusAndSupportsUnwrap(t *testing.T) {
+	base := httptest.NewRecorder()
+	rr := &responseRecorder{
+		ResponseWriter: base,
+		statusCode:     http.StatusOK,
+		maxBodySize:    64,
+	}
+
+	if _, err := rr.Write([]byte("hello")); err != nil {
+		t.Fatalf("Write() error: %v", err)
+	}
+	rr.WriteHeader(http.StatusInternalServerError)
+	if rr.statusCode != http.StatusOK {
+		t.Fatalf("statusCode = %d, want %d after implicit Write", rr.statusCode, http.StatusOK)
+	}
+	if rr.Unwrap() != base {
+		t.Fatal("Unwrap() did not return underlying ResponseWriter")
+	}
+	if _, _, err := rr.Hijack(); err == nil {
+		t.Fatal("expected Hijack() error when underlying writer does not implement http.Hijacker")
 	}
 }

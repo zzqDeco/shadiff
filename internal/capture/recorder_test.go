@@ -178,3 +178,34 @@ func TestStop_DrainsSideEffectsBeforeReturning(t *testing.T) {
 		t.Fatalf("sideEffects len = %d, want 1", len(record.SideEffects))
 	}
 }
+
+func TestRecorder_TracksAmbiguousConcurrentSideEffectAttribution(t *testing.T) {
+	_, _, r := newRecorderTestFixture(t)
+	defer r.Stop()
+
+	// Sequential non-overlapping scope should not increment ambiguous count.
+	seqScope := r.BeginRequestScope(50)
+	r.SideEffectChan() <- model.NewSQLSideEffect("mysql", "SELECT sequential", 55)
+	if err := r.FinishRequestScope(seqScope, &model.Record{ID: "seq-1", Sequence: 1, RecordedAt: 60}); err != nil {
+		t.Fatalf("FinishRequestScope(seq) error: %v", err)
+	}
+	if got := r.AmbiguousSideEffects(); got != 0 {
+		t.Fatalf("AmbiguousSideEffects() after sequential scope = %d, want 0", got)
+	}
+
+	// Two overlapping scopes matching timestamp 106 should increment ambiguous count by 1.
+	firstScope := r.BeginRequestScope(100)
+	secondScope := r.BeginRequestScope(105)
+	r.SideEffectChan() <- model.NewSQLSideEffect("mysql", "SELECT overlapping", 106)
+
+	if err := r.FinishRequestScope(secondScope, &model.Record{ID: "ov-2", Sequence: 2, RecordedAt: 115}); err != nil {
+		t.Fatalf("FinishRequestScope(second) error: %v", err)
+	}
+	if err := r.FinishRequestScope(firstScope, &model.Record{ID: "ov-1", Sequence: 3, RecordedAt: 120}); err != nil {
+		t.Fatalf("FinishRequestScope(first) error: %v", err)
+	}
+
+	if got := r.AmbiguousSideEffects(); got != 1 {
+		t.Fatalf("AmbiguousSideEffects() after overlapping scopes = %d, want 1", got)
+	}
+}

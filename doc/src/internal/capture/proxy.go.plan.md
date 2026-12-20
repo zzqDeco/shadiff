@@ -26,7 +26,7 @@
 - Structs/interfaces:
   - `Proxy` -- Main struct holding the parsed target URL, the stdlib `httputil.ReverseProxy`, a `*Recorder` reference, an optional side-effect flusher plus flush timeout, and an atomic sequence counter.
   - `requestBodyCapture` -- Internal request-body snapshot helper that captures the full request body, stores only the configured preview inline, and spills large payloads to a temporary file before optional artifact persistence.
-  - `responseRecorder` -- An `http.ResponseWriter` wrapper that intercepts `WriteHeader` and `Write` calls to capture the response status code and body while still forwarding data to the real writer.
+  - `responseRecorder` -- An `http.ResponseWriter` wrapper that intercepts `WriteHeader` and `Write` calls (locking `wroteHeader` on implicit `Write`), forwards `Flush()` and `Hijack()` when supported, and exposes `Unwrap() http.ResponseWriter` for `http.ResponseController` / SSE streaming compatibility.
 - Exported functions/methods:
   - `NewProxy(targetURL string, recorder *Recorder, opts ProxyOptions) (*Proxy, error)` -- Parses the target URL and constructs a configured reverse proxy with capture options.
   - `(*Proxy).ServeHTTP(w http.ResponseWriter, r *http.Request)` -- Implements `http.Handler`. Skips excluded paths early, snapshots included request bodies before proxying, optionally persists a full request-body artifact, proxies to the target, flushes DB-hook side effects when configured, captures the response, builds a `model.Record`, and asks the recorder to close the scope and persist it.
