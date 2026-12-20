@@ -19,7 +19,7 @@
 - `CompareRedisSideEffects(original, replay)` filters both inputs to `Type == SideEffectDB`, `database.type == "redis"`, and a non-nil `database.redis` payload.
 - Commands are paired positionally by index.
 - Count, command, key, and argument differences are all `SeverityError`.
-- `filterRedisEffects(effects)` isolates Redis side effects so SQL, MongoDB, and HTTP side effects are ignored by this comparer.
+- `filterRedisEffects(effects)` isolates Redis side effects and filters out connection/handshake lifecycle noise commands (`PING`, `ECHO`, `HELLO`, `CLIENT`, `AUTH`, `SELECT`, `QUIT`, `COMMAND`) so pool warmups do not trigger false diffs.
 
 ## 5. Dependencies
 - Internal: `shadiff/internal/dbtype`, `shadiff/internal/model`

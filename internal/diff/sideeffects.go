@@ -47,9 +47,15 @@ func compareSideEffectsWith(comparers []SideEffectComparer, original, replay []m
 		}
 	}
 
-	if otherOriginal, otherReplay := countResidualSideEffects(original, handled), countResidualSideEffects(replay, handled); otherOriginal != otherReplay {
+	otherOriginal, origOnlyHTTP := countResidualSideEffects(original, handled)
+	otherReplay, replayOnlyHTTP := countResidualSideEffects(replay, handled)
+	if otherOriginal != otherReplay {
+		kind := model.DiffDBQueryCount
+		if origOnlyHTTP && replayOnlyHTTP {
+			kind = model.DiffExternalCall
+		}
 		diffs = append(diffs, model.Difference{
-			Kind:     model.DiffDBQueryCount,
+			Kind:     kind,
 			Path:     "sideEffects",
 			Expected: otherOriginal,
 			Actual:   otherReplay,
@@ -61,16 +67,28 @@ func compareSideEffectsWith(comparers []SideEffectComparer, original, replay []m
 	return diffs
 }
 
-func countResidualSideEffects(effects []model.SideEffect, handledDBTypes map[string]bool) int {
+func countResidualSideEffects(effects []model.SideEffect, handledDBTypes map[string]bool) (int, bool) {
 	count := 0
+	onlyHTTP := true
 	for _, effect := range effects {
 		if effect.Type != model.SideEffectDB {
 			count++
+			if effect.Type != model.SideEffectHTTP {
+				onlyHTTP = false
+			}
 			continue
 		}
 		if !handledDBTypes[effect.DatabaseType()] {
 			count++
+			onlyHTTP = false
+			continue
+		}
+		// A handled DB type with no typed payload was skipped by its semantic comparer;
+		// count it as residual rather than dropping it silently.
+		if effect.SQL() == nil && effect.Mongo() == nil && effect.Redis() == nil {
+			count++
+			onlyHTTP = false
 		}
 	}
-	return count
+	return count, onlyHTTP
 }

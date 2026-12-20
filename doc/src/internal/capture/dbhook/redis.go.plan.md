@@ -21,7 +21,8 @@
 
 ## 4. Key Implementation Details
 - `RedisHook` embeds the shared `tcpProxy` and supplies a Redis parser factory.
-- Each connection owns a `redisParser` buffer so fragmented reads and pipelined commands are parsed correctly.
+- Each connection owns a `redisParser` buffer (up to 16 MB) so fragmented reads, large bulk values, and pipelined commands are parsed cleanly; malformed RESP tokens recover by skipping to the next `\r\n` instead of discarding the entire buffered pipeline.
+- `redisPrimaryKey` extracts the first key (`args[2]`) for `EVAL`/`EVALSHA` when `numkeys >= 1` and treats connection/control commands (including `ECHO` and `WAIT`) as keyless.
 - DBHook lifecycle and `Flush(ctx)` behavior live in `tcp_proxy.go`.
 - The parser supports:
   - RESP arrays of bulk strings, the normal Redis client command format.

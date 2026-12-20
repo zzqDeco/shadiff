@@ -3,6 +3,7 @@ package diff
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"shadiff/internal/dbtype"
 	"shadiff/internal/model"
@@ -74,8 +75,20 @@ func filterRedisEffects(effects []model.SideEffect) []model.SideEffect {
 	var result []model.SideEffect
 	for _, e := range effects {
 		if e.Type == model.SideEffectDB && e.DatabaseType() == dbtype.Redis && e.Redis() != nil {
+			if isRedisLifecycleNoise(e.Redis().Command) {
+				continue
+			}
 			result = append(result, e)
 		}
 	}
 	return result
+}
+
+func isRedisLifecycleNoise(command string) bool {
+	switch strings.ToUpper(strings.TrimSpace(command)) {
+	case "PING", "ECHO", "HELLO", "CLIENT", "AUTH", "SELECT", "QUIT", "COMMAND":
+		return true
+	default:
+		return false
+	}
 }

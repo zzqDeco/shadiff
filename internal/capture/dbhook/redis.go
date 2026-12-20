@@ -17,6 +17,8 @@ type RedisHook struct {
 	*tcpProxy
 }
 
+const maxRedisBufferSize = 16 * 1024 * 1024
+
 type redisCommand struct {
 	Command string
 	Key     string
@@ -65,7 +67,7 @@ func (p *redisParser) feed(data []byte) []redisCommand {
 		p.buf = p.buf[consumed:]
 	}
 
-	if len(p.buf) > 1024*1024 {
+	if len(p.buf) > maxRedisBufferSize {
 		p.buf = nil
 	}
 	return commands
@@ -99,7 +101,10 @@ func parseRedisArrayCommand(data []byte) ([][]byte, int, bool, bool) {
 			return nil, 0, false, true
 		}
 		if data[pos] != '$' {
-			return nil, len(data), true, false
+			if nextEnd := bytes.Index(data[pos:], []byte("\r\n")); nextEnd >= 0 {
+				return nil, pos + nextEnd + 2, true, false
+			}
+			return nil, 0, false, true
 		}
 
 		endRel := bytes.Index(data[pos:], []byte("\r\n"))
@@ -109,7 +114,7 @@ func parseRedisArrayCommand(data []byte) ([][]byte, int, bool, bool) {
 
 		bulkLen, err := strconv.Atoi(string(data[pos+1 : pos+endRel]))
 		if err != nil || bulkLen < 0 {
-			return nil, len(data), true, false
+			return nil, pos + endRel + 2, true, false
 		}
 
 		pos += endRel + 2
@@ -117,6 +122,9 @@ func parseRedisArrayCommand(data []byte) ([][]byte, int, bool, bool) {
 			return nil, 0, false, true
 		}
 		if data[pos+bulkLen] != '\r' || data[pos+bulkLen+1] != '\n' {
+			if nextEnd := bytes.Index(data[pos:], []byte("\r\n")); nextEnd >= 0 {
+				return nil, pos + nextEnd + 2, true, false
+			}
 			return nil, len(data), true, false
 		}
 
@@ -231,7 +239,14 @@ func redisPrimaryKey(command string, args []string) string {
 		return ""
 	}
 	switch command {
-	case "ACL", "AUTH", "CLIENT", "COMMAND", "CONFIG", "DBSIZE", "DISCARD", "EXEC", "FLUSHALL", "FLUSHDB", "HELLO", "INFO", "MULTI", "PING", "PSUBSCRIBE", "PUBLISH", "PUNSUBSCRIBE", "QUIT", "SELECT", "SUBSCRIBE", "UNSUBSCRIBE", "UNWATCH":
+	case "ACL", "AUTH", "CLIENT", "COMMAND", "CONFIG", "DBSIZE", "DISCARD", "ECHO", "EXEC", "FLUSHALL", "FLUSHDB", "HELLO", "INFO", "MULTI", "PING", "PSUBSCRIBE", "PUBLISH", "PUNSUBSCRIBE", "QUIT", "SELECT", "SUBSCRIBE", "UNSUBSCRIBE", "UNWATCH", "WAIT":
+		return ""
+	case "EVAL", "EVALSHA":
+		if len(args) >= 3 {
+			if numKeys, err := strconv.Atoi(args[1]); err == nil && numKeys >= 1 {
+				return args[2]
+			}
+		}
 		return ""
 	default:
 		return args[0]

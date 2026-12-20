@@ -72,9 +72,37 @@ func CompareMongoSideEffects(original, replay []model.SideEffect) []model.Differ
 				Severity: model.SeverityWarning,
 			})
 		}
+
+		// Structurally compare filter, update, and documents payloads when present.
+		diffs = append(diffs, compareMongoField(path+".filter", orig.Filter, rep.Filter)...)
+		diffs = append(diffs, compareMongoField(path+".update", orig.Update, rep.Update)...)
+		diffs = append(diffs, compareMongoField(path+".documents", orig.Documents, rep.Documents)...)
+
+		if orig.Documents == nil && rep.Documents == nil && orig.DocCount != rep.DocCount {
+			diffs = append(diffs, model.Difference{
+				Kind:     model.DiffMongoOp,
+				Path:     path + ".docCount",
+				Expected: orig.DocCount,
+				Actual:   rep.DocCount,
+				Message:  "MongoDB document count differs",
+				Severity: model.SeverityError,
+			})
+		}
 	}
 
 	return diffs
+}
+
+func compareMongoField(path string, expected, actual any) []model.Difference {
+	if expected == nil && actual == nil {
+		return nil
+	}
+	subDiffs := (&JSONDiffer{}).compareValues(path, expected, actual)
+	for i := range subDiffs {
+		subDiffs[i].Kind = model.DiffMongoOp
+		subDiffs[i].Severity = model.SeverityError
+	}
+	return subDiffs
 }
 
 func filterMongoEffects(effects []model.SideEffect) []model.SideEffect {

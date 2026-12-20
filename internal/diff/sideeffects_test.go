@@ -99,6 +99,23 @@ func TestCompareSideEffects_HandledCustomDBTypeIsNotResidual(t *testing.T) {
 	if diffs[0].Path != "sideEffects" || diffs[0].Expected != 1 || diffs[0].Actual != 0 {
 		t.Fatalf("unexpected residual diff: %+v", diffs[0])
 	}
+	if diffs[0].Kind != model.DiffExternalCall {
+		t.Fatalf("HTTP residual diff kind = %q, want %q", diffs[0].Kind, model.DiffExternalCall)
+	}
+}
+
+func TestCompareSideEffects_MalformedHandledDBCountsAsResidual(t *testing.T) {
+	original := []model.SideEffect{{
+		Type: model.SideEffectDB,
+		Database: &model.DatabaseSideEffect{
+			Type: dbtype.MySQL, // handled type, but SQL payload is nil
+		},
+	}}
+
+	diffs := CompareSideEffects(original, nil)
+	if len(diffs) != 1 || diffs[0].Path != "sideEffects" || diffs[0].Expected != 1 || diffs[0].Actual != 0 {
+		t.Fatalf("expected malformed handled DB effect to count as residual, got %+v", diffs)
+	}
 }
 
 func hasDifferenceKind(diffs []model.Difference, kind model.DifferenceKind) bool {

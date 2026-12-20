@@ -154,3 +154,57 @@ func TestCompareMongoSideEffects_EmptyLists(t *testing.T) {
 		t.Errorf("expected 0 diffs for empty lists, got %d", len(diffs))
 	}
 }
+
+func TestCompareMongoSideEffects_ComparesFilterUpdateAndDocuments(t *testing.T) {
+	orig := []model.SideEffect{
+		model.NewMongoSideEffect(model.MongoSideEffect{
+			Database:   "app",
+			Collection: "users",
+			Operation:  "update",
+			Filter:     map[string]any{"id": 1, "active": true},
+			Update:     map[string]any{"$set": map[string]any{"role": "member"}},
+			Documents:  []any{map[string]any{"name": "ada"}},
+			DocCount:   1,
+		}, 0),
+	}
+	repSameNumericTypeDiff := []model.SideEffect{
+		model.NewMongoSideEffect(model.MongoSideEffect{
+			Database:   "app",
+			Collection: "users",
+			Operation:  "update",
+			Filter:     map[string]any{"id": float64(1), "active": true},
+			Update:     map[string]any{"$set": map[string]any{"role": "member"}},
+			Documents:  []any{map[string]any{"name": "ada"}},
+			DocCount:   1,
+		}, 0),
+	}
+	if diffs := CompareMongoSideEffects(orig, repSameNumericTypeDiff); len(diffs) != 0 {
+		t.Fatalf("expected 0 diffs for semantically identical Mongo payloads, got %+v", diffs)
+	}
+
+	repDiff := []model.SideEffect{
+		model.NewMongoSideEffect(model.MongoSideEffect{
+			Database:   "app",
+			Collection: "users",
+			Operation:  "update",
+			Filter:     map[string]any{"id": 2, "active": true},
+			Update:     map[string]any{"$set": map[string]any{"role": "admin"}},
+			Documents:  []any{map[string]any{"name": "grace"}},
+			DocCount:   1,
+		}, 0),
+	}
+	diffs := CompareMongoSideEffects(orig, repDiff)
+	if len(diffs) != 3 {
+		t.Fatalf("expected 3 structural Mongo diffs (filter/update/documents), got %d: %+v", len(diffs), diffs)
+	}
+	wantPaths := []string{
+		"sideEffects.mongo[0].filter.id",
+		"sideEffects.mongo[0].update.$set.role",
+		"sideEffects.mongo[0].documents[0].name",
+	}
+	for i, wantPath := range wantPaths {
+		if diffs[i].Path != wantPath || diffs[i].Kind != model.DiffMongoOp {
+			t.Fatalf("diff[%d] = (%s, %s), want (%s, %s)", i, diffs[i].Kind, diffs[i].Path, model.DiffMongoOp, wantPath)
+		}
+	}
+}
