@@ -34,10 +34,11 @@
   - `(*Recorder).SaveRequestBodyArtifact(recordID string, src io.Reader) (string, error)` -- Persists a full request-body artifact inside the current session directory and returns its relative path.
   - `(*Recorder).SideEffectChan() chan<- model.SideEffect` -- Returns a send-only channel so external components (DB hooks) can submit side effects without direct coupling.
   - `(*Recorder).Count() int64` -- Returns the number of records persisted so far.
+  - `(*Recorder).AmbiguousSideEffects() int64` -- Returns the count of side effects attributed when multiple active/overlapping request scopes matched their timestamp.
   - `(*Recorder).Stop()` -- Signals the background goroutine to stop, drains remaining side effects, and waits for collector shutdown.
 - Key behaviors:
   - Side effects are collected asynchronously in a background goroutine and attributed to the best matching request scope by timestamp.
-  - A matching scope is the active or closing request scope whose `startedAt` is not later than the effect timestamp and is the most recent such scope.
+  - A matching scope is the active or closing request scope whose `startedAt` is not later than the effect timestamp and is the most recent such scope. When more than one scope matches a side effect's timestamp, `ambiguousCount` is incremented and a structured warning (`ambiguous concurrent side-effect attribution`) is logged.
   - `FinishRequestScope()` marks the scope closed at `record.RecordedAt`, drains collector-local backlog, and only then removes the scope and persists the record. In the current pipeline, `capture.Proxy` performs the upstream DB-hook flush before this method is called.
   - Effects with no matching scope are treated as orphans: they are logged and discarded instead of being attached to the next unrelated request.
   - The side-effect channel has a buffer of 1000 to avoid blocking DB hook goroutines.

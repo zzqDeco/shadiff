@@ -14,10 +14,11 @@ import (
 
 // Recorder is a unified recorder that receives Records and persists them to storage
 type Recorder struct {
-	sessionID string
-	store     *storage.FileStore
-	count     atomic.Int64
-	scopeID   atomic.Int64
+	sessionID      string
+	store          *storage.FileStore
+	count          atomic.Int64
+	scopeID        atomic.Int64
+	ambiguousCount atomic.Int64
 
 	// sideEffectCh receives side-effect events from DB hooks, etc.
 	sideEffectCh chan model.SideEffect
@@ -131,6 +132,12 @@ func (r *Recorder) Count() int64 {
 	return r.count.Load()
 }
 
+// AmbiguousSideEffects returns the number of side effects that arrived while multiple
+// overlapping request scopes matched their timestamp.
+func (r *Recorder) AmbiguousSideEffects() int64 {
+	return r.ambiguousCount.Load()
+}
+
 // Stop stops the recorder
 func (r *Recorder) Stop() {
 	r.stopOnce.Do(func() {
@@ -182,7 +189,7 @@ func (r *Recorder) assignSideEffect(effect model.SideEffect) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	scopeID, scope := r.findScopeForEffect(effect.Timestamp)
+	scopeID, scope, candidates := r.findScopeForEffect(effect.Timestamp)
 	if scope == nil {
 		logger.Warn("orphan side effect dropped",
 			"session", r.sessionID,
@@ -191,6 +198,17 @@ func (r *Recorder) assignSideEffect(effect model.SideEffect) {
 			"query", sideEffectQuery(effect),
 		)
 		return
+	}
+
+	if candidates > 1 {
+		r.ambiguousCount.Add(1)
+		logger.Warn("ambiguous concurrent side-effect attribution",
+			"session", r.sessionID,
+			"candidates", candidates,
+			"chosen_scope_id", scopeID,
+			"db_type", effect.DatabaseType(),
+			"timestamp", effect.Timestamp,
+		)
 	}
 
 	scope.effects = append(scope.effects, effect)
@@ -208,10 +226,11 @@ func sideEffectQuery(effect model.SideEffect) string {
 	return ""
 }
 
-func (r *Recorder) findScopeForEffect(timestamp int64) (int64, *requestScope) {
+func (r *Recorder) findScopeForEffect(timestamp int64) (int64, *requestScope, int) {
 	var (
 		matchID    int64
 		matchScope *requestScope
+		candidates int
 	)
 
 	for scopeID, scope := range r.activeScopes {
@@ -222,11 +241,12 @@ func (r *Recorder) findScopeForEffect(timestamp int64) (int64, *requestScope) {
 			continue
 		}
 
+		candidates++
 		if matchScope == nil || scope.startedAt > matchScope.startedAt || (scope.startedAt == matchScope.startedAt && scopeID > matchID) {
 			matchID = scopeID
 			matchScope = scope
 		}
 	}
 
-	return matchID, matchScope
+	return matchID, matchScope, candidates
 }

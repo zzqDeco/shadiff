@@ -56,7 +56,7 @@
     - Starts DB hooks through `startDBHooks(...)`.
     - Builds `capture.NewProxy(...)` with `MaxBodySize`, `ExcludePathPrefixes`, and DB-hook flush wiring.
     - Runs `server.Serve(listener)` until signal, duration timeout, or unexpected server error (propagated via channel and returned after cleanup).
-    - Unregisters signal handlers via `defer signal.Stop(sigCh)` and finalizes the session with `SessionCompleted`, `RecordCount`, and cleared PID.
+    - Unregisters signal handlers via `defer signal.Stop(sigCh)`, warns when `recorder.AmbiguousSideEffects() > 0`, and finalizes the session with `SessionCompleted`, `RecordCount`, and cleared PID.
 - Shutdown behavior:
   - Uses `context.WithTimeout` for bounded recording duration.
   - Uses a 5-second graceful `server.Shutdown(...)`.

@@ -373,6 +373,16 @@ func runRecordLoop(dataDir, listenAddr string, dbProxies []config.DBProxyConfig)
 		logger.Error("update session failed", err)
 	}
 
+	if ambiguous := recorder.AmbiguousSideEffects(); ambiguous > 0 {
+		logger.Warn("recording had ambiguous concurrent side-effect attributions",
+			"session", session.ID,
+			"ambiguous_side_effects", ambiguous,
+		)
+		if !isDaemonChild {
+			fmt.Printf("Warning: %d DB side effect(s) occurred during overlapping concurrent requests and may have ambiguous attribution\n", ambiguous)
+		}
+	}
+
 	if !isDaemonChild {
 		fmt.Printf("Recording complete: %d records saved to session %s\n", recordCount, session.ID)
 	}

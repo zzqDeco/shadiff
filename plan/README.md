@@ -35,6 +35,7 @@
 | `plan/v0.6-cli-output-and-reporter-consistency.plan.md` | Keep CLI stdout clean, stop mutating global flag vars, unify reporters with NO_COLOR/query/message fixes, keep utility commands read-only, and validate DB proxy specs | Completed |
 | `plan/v0.7-dbhook-sql-protocols-and-diff.plan.md` | Handle Postgres SSLRequest/TLS passthrough, filter MySQL handshake packets by seqID, quote-aware SQL normalization, and per-DB-type SQL diffing | Completed |
 | `plan/v0.7-dbhook-mongo-redis-and-diff.plan.md` | Extend lightweight in-house Mongo OP_MSG/BSON parsing and structural diff, harden Redis framing/noise filtering, and tighten residual side-effect handling | Completed |
+| `plan/v0.7-capture-streaming-and-concurrency-guard.plan.md` | Add Flush/Hijack/Unwrap streaming support to capture proxy and track/warn on ambiguous concurrent DB side-effect attribution | Completed |
 
 ## Phase History
 
