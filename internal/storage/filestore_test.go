@@ -890,3 +890,75 @@ func TestListRecords_ReadsLineLargerThan10MB(t *testing.T) {
 		t.Fatalf("response BodyLen = %d, want %d", records[0].Response.BodyLen, len(largeBody))
 	}
 }
+
+func TestCountRecords_StreamsAndSkipsCorruptedLines(t *testing.T) {
+	fs := newTestStore(t)
+	sess := makeSession("corrupted-jsonl", model.SessionRecording)
+	if err := fs.Create(sess); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := fs.AppendRecord(sess.ID, makeRecord("r1", 1)); err != nil {
+		t.Fatalf("AppendRecord r1: %v", err)
+	}
+	recordsPath := filepath.Join(fs.baseDir, sess.ID, "records.jsonl")
+	f, err := os.OpenFile(recordsPath, os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	_, _ = f.WriteString("{corrupted-json\n\n   \n[1,2,3]\n")
+	_ = f.Close()
+
+	if err := fs.AppendRecord(sess.ID, makeRecord("r2", 2)); err != nil {
+		t.Fatalf("AppendRecord r2: %v", err)
+	}
+
+	count, err := fs.CountRecords(sess.ID)
+	if err != nil {
+		t.Fatalf("CountRecords: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("CountRecords() = %d, want 2", count)
+	}
+
+	records, err := fs.ListRecords(sess.ID)
+	if err != nil {
+		t.Fatalf("ListRecords: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("len(ListRecords) = %d, want 2", len(records))
+	}
+}
+
+func TestSaveRequestBodyArtifact_OverwritesAtomically(t *testing.T) {
+	fs := newTestStore(t)
+	sess := makeSession("atomic-artifact", model.SessionRecording)
+	if err := fs.Create(sess); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	ref, err := fs.SaveRequestBodyArtifact(sess.ID, "rec-1", bytes.NewReader([]byte("first")))
+	if err != nil {
+		t.Fatalf("SaveRequestBodyArtifact(first): %v", err)
+	}
+	ref2, err := fs.SaveRequestBodyArtifact(sess.ID, "rec-1", bytes.NewReader([]byte("second-version")))
+	if err != nil {
+		t.Fatalf("SaveRequestBodyArtifact(second): %v", err)
+	}
+	if ref != ref2 {
+		t.Fatalf("ref mismatch: %q vs %q", ref, ref2)
+	}
+
+	rc, err := fs.OpenRequestBodyArtifact(sess.ID, ref)
+	if err != nil {
+		t.Fatalf("OpenRequestBodyArtifact: %v", err)
+	}
+	defer rc.Close()
+	got, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if string(got) != "second-version" {
+		t.Fatalf("artifact content = %q, want %q", string(got), "second-version")
+	}
+}

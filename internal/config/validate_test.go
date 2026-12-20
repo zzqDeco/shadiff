@@ -51,6 +51,24 @@ func TestValidate_InvalidValues(t *testing.T) {
 			},
 		},
 		{
+			name: "zero timeout",
+			mutate: func(cfg *AppConfig) {
+				cfg.Replay.Timeout = "0s"
+			},
+		},
+		{
+			name: "negative timeout",
+			mutate: func(cfg *AppConfig) {
+				cfg.Replay.Timeout = "-5s"
+			},
+		},
+		{
+			name: "negative max sessions",
+			mutate: func(cfg *AppConfig) {
+				cfg.Storage.MaxSessions = -1
+			},
+		},
+		{
 			name: "bad log level",
 			mutate: func(cfg *AppConfig) {
 				cfg.Log.Level = "trace"

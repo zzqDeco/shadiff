@@ -194,12 +194,78 @@ func TestStore_LoadPreservesDefaults(t *testing.T) {
 
 func TestStore_Get_ReturnsCopy(t *testing.T) {
 	s, _ := newTestStore(t)
+	tol := 0.05
+	if err := s.Update(func(cfg *AppConfig) {
+		cfg.Capture.ExcludePaths = []string{"/health"}
+		cfg.Capture.DBProxies = []DBProxyConfig{{Type: "mysql", ListenAddr: ":13306", TargetAddr: "127.0.0.1:3306"}}
+		cfg.Replay.DBProxies = []DBProxyConfig{{Type: "redis", ListenAddr: ":16379", TargetAddr: "127.0.0.1:6379"}}
+		cfg.Diff.Rules = []Rule{{
+			Name:      "approx",
+			Kind:      "custom",
+			Paths:     []string{"body.score"},
+			Matcher:   "numeric_tolerance",
+			Tolerance: &tol,
+		}}
+	}); err != nil {
+		t.Fatalf("Update() error: %v", err)
+	}
+
 	cfg1 := s.Get()
 	cfg1.Capture.ListenAddr = ":changed"
+	cfg1.Capture.ExcludePaths[0] = "/mutated"
+	cfg1.Capture.DBProxies[0].Type = "mutated"
+	cfg1.Replay.DBProxies[0].TargetAddr = "mutated"
+	cfg1.Diff.IgnoreHeaders[0] = "Mutated-Header"
+	cfg1.Diff.Rules[0].Paths[0] = "body.mutated"
+	*cfg1.Diff.Rules[0].Tolerance = 9.99
 
 	cfg2 := s.Get()
 	if cfg2.Capture.ListenAddr == ":changed" {
 		t.Error("Get() should return a copy, not a reference to the internal config")
+	}
+	if cfg2.Capture.ExcludePaths[0] != "/health" {
+		t.Errorf("ExcludePaths mutated via Get() copy: got %q", cfg2.Capture.ExcludePaths[0])
+	}
+	if cfg2.Capture.DBProxies[0].Type != "mysql" {
+		t.Errorf("Capture.DBProxies mutated via Get() copy: got %q", cfg2.Capture.DBProxies[0].Type)
+	}
+	if cfg2.Replay.DBProxies[0].TargetAddr != "127.0.0.1:6379" {
+		t.Errorf("Replay.DBProxies mutated via Get() copy: got %q", cfg2.Replay.DBProxies[0].TargetAddr)
+	}
+	if cfg2.Diff.IgnoreHeaders[0] != "Date" {
+		t.Errorf("Diff.IgnoreHeaders mutated via Get() copy: got %q", cfg2.Diff.IgnoreHeaders[0])
+	}
+	if cfg2.Diff.Rules[0].Paths[0] != "body.score" {
+		t.Errorf("Diff.Rules.Paths mutated via Get() copy: got %q", cfg2.Diff.Rules[0].Paths[0])
+	}
+	if cfg2.Diff.Rules[0].Tolerance == nil || *cfg2.Diff.Rules[0].Tolerance != 0.05 {
+		t.Errorf("Diff.Rules.Tolerance mutated via Get() copy: got %v", cfg2.Diff.Rules[0].Tolerance)
+	}
+}
+
+func TestStore_Update_RollsBackOnWriteFailure(t *testing.T) {
+	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
+	s := &Store{
+		path:   filepath.Join(missingDir, "config.json"),
+		config: DefaultConfig(),
+	}
+
+	err := s.Update(func(cfg *AppConfig) {
+		cfg.Capture.ListenAddr = ":should-rollback"
+		cfg.Diff.IgnoreHeaders = append(cfg.Diff.IgnoreHeaders, "X-Rollback")
+	})
+	if err == nil {
+		t.Fatal("expected Update() to fail when target directory does not exist")
+	}
+
+	got := s.Get()
+	if got.Capture.ListenAddr != ":18080" {
+		t.Errorf("in-memory ListenAddr mutated after failed Update: got %q", got.Capture.ListenAddr)
+	}
+	for _, h := range got.Diff.IgnoreHeaders {
+		if h == "X-Rollback" {
+			t.Error("in-memory IgnoreHeaders mutated after failed Update")
+		}
 	}
 }
 

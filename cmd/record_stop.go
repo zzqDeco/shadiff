@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -59,7 +60,9 @@ func runRecordStop(cmd *cobra.Command, args []string) error {
 		daemon.RemovePID(sessionDir)
 		session.Status = model.SessionCompleted
 		session.PID = 0
-		store.Update(session)
+		if err := store.Update(session); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to update session %s: %v\n", session.ID, err)
+		}
 		fmt.Printf("Session %s: process (PID %d) is no longer running. Cleaned up stale pidfile.\n", session.ID, pid)
 		return nil
 	}
@@ -89,7 +92,9 @@ func runRecordStop(cmd *cobra.Command, args []string) error {
 		daemon.RemovePID(sessionDir)
 		session.Status = model.SessionCompleted
 		session.PID = 0
-		store.Update(session)
+		if err := store.Update(session); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to update session %s: %v\n", session.ID, err)
+		}
 	}
 
 	fmt.Printf("Recording stopped for session %s\n", session.ID)

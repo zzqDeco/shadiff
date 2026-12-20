@@ -77,35 +77,105 @@ func (s *Store) Load() error {
 	return nil
 }
 
-// Save writes config to file.
+// Save writes config to file atomically.
 func (s *Store) Save() error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	data, err := json.MarshalIndent(s.config, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, data, 0644)
+	return writeFileAtomic(s.path, data, 0644)
 }
 
-// Get returns a copy of the config.
+// Get returns a deep copy of the config.
 func (s *Store) Get() *AppConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	cfg := *s.config
-	return &cfg
+	return cloneAppConfig(s.config)
 }
 
 // Update atomically updates the config and persists it.
+// If writing to disk fails, the in-memory config remains unchanged.
 func (s *Store) Update(fn func(*AppConfig)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fn(s.config)
-	data, err := json.MarshalIndent(s.config, "", "  ")
+	next := cloneAppConfig(s.config)
+	fn(next)
+	data, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, data, 0644)
+	if err := writeFileAtomic(s.path, data, 0644); err != nil {
+		return err
+	}
+	s.config = next
+	return nil
+}
+
+func cloneAppConfig(src *AppConfig) *AppConfig {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.Capture.ExcludePaths != nil {
+		cp.Capture.ExcludePaths = append([]string(nil), src.Capture.ExcludePaths...)
+	}
+	if src.Capture.DBProxies != nil {
+		cp.Capture.DBProxies = append([]DBProxyConfig(nil), src.Capture.DBProxies...)
+	}
+	if src.Replay.DBProxies != nil {
+		cp.Replay.DBProxies = append([]DBProxyConfig(nil), src.Replay.DBProxies...)
+	}
+	if src.Diff.IgnoreHeaders != nil {
+		cp.Diff.IgnoreHeaders = append([]string(nil), src.Diff.IgnoreHeaders...)
+	}
+	if src.Diff.Rules != nil {
+		cp.Diff.Rules = make([]Rule, len(src.Diff.Rules))
+		for i, r := range src.Diff.Rules {
+			cpRule := r
+			if r.Paths != nil {
+				cpRule.Paths = append([]string(nil), r.Paths...)
+			}
+			if r.Tolerance != nil {
+				tol := *r.Tolerance
+				cpRule.Tolerance = &tol
+			}
+			cp.Diff.Rules[i] = cpRule
+		}
+	}
+	return &cp
+}
+
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmpFile, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpName, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // DataDir returns the data directory path, preferring the configured DataDir, otherwise defaults to ~/.shadiff

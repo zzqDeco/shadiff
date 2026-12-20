@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"shadiff/internal/logger"
 	"shadiff/internal/model"
 )
 
@@ -133,16 +134,25 @@ func (fs *FileStore) listRecords(sessionID, filename string) ([]model.Record, er
 
 	var records []model.Record
 	reader := bufio.NewReaderSize(f, 64*1024)
+	lineNum := 0
 	for {
 		line, err := reader.ReadBytes('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
+		lineNum++
 
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
 			var rec model.Record
-			if unmarshalErr := json.Unmarshal(trimmed, &rec); unmarshalErr == nil {
+			if unmarshalErr := json.Unmarshal(trimmed, &rec); unmarshalErr != nil {
+				logger.Warn("skipping corrupted record line",
+					"session", sessionID,
+					"file", filename,
+					"line", lineNum,
+					"error", unmarshalErr.Error(),
+				)
+			} else {
 				records = append(records, rec)
 			}
 		}
@@ -168,11 +178,42 @@ func (fs *FileStore) GetRecord(sessionID string, recordID string) (*model.Record
 	return nil, fmt.Errorf("record %s not found", recordID)
 }
 
-// CountRecords returns the number of records in a session.
+// CountRecords returns the number of valid records in a session by streaming records.jsonl.
 func (fs *FileStore) CountRecords(sessionID string) (int, error) {
-	records, err := fs.ListRecords(sessionID)
+	fs.mu.RLock()
+	defer fs.mu.RUnlock()
+
+	dir, err := fs.sessionDir(sessionID)
 	if err != nil {
 		return 0, err
 	}
-	return len(records), nil
+
+	path := filepath.Join(dir, "records.jsonl")
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	defer f.Close()
+
+	count := 0
+	reader := bufio.NewReaderSize(f, 64*1024)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return 0, err
+		}
+
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed) {
+			count++
+		}
+
+		if errors.Is(err, io.EOF) {
+			break
+		}
+	}
+	return count, nil
 }

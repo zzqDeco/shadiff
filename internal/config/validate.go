@@ -26,11 +26,18 @@ func Validate(cfg *AppConfig) error {
 	if cfg.Replay.RetryCount < 0 {
 		return fmt.Errorf("replay.retryCount must be >= 0")
 	}
-	if _, err := time.ParseDuration(cfg.Replay.Timeout); err != nil {
+	timeout, err := time.ParseDuration(cfg.Replay.Timeout)
+	if err != nil {
 		return fmt.Errorf("replay.timeout is invalid: %w", err)
+	}
+	if timeout <= 0 {
+		return fmt.Errorf("replay.timeout must be > 0")
 	}
 	if cfg.Diff.MaxDiffs < 1 {
 		return fmt.Errorf("diff.maxDiffs must be >= 1")
+	}
+	if cfg.Storage.MaxSessions < 0 {
+		return fmt.Errorf("storage.maxSessions must be >= 0")
 	}
 	switch strings.ToLower(cfg.Log.Level) {
 	case "debug", "info", "warn", "error":

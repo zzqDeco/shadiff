@@ -48,11 +48,11 @@
     - Redirects child stdout/stderr to `{sessionDir}/daemon.log`.
     - Writes PID metadata for `record status` / `record stop`.
   - `buildDaemonChildArgs(sessionID, listenAddr string, dbProxies []config.DBProxyConfig) []string`
-    - Reconstructs the effective child CLI including `--config`, `--duration`, and all DB proxies.
+    - Reconstructs the effective child CLI including `--config`, `--verbose`/`--quiet` when enabled, `--duration`, and all DB proxies.
   - `runRecordLoop(dataDir, listenAddr string, dbProxies []config.DBProxyConfig) error`
     - Initializes logger and storage.
     - Validates `--duration` and binds the HTTP listener synchronously via `net.Listen("tcp", listenAddr)` so address/port conflicts fail fast without leaving orphan recording sessions.
-    - Creates or loads the session depending on daemon child mode.
+    - Creates or loads the session depending on daemon child mode, and logs any `store.Update(...)` failures in both daemon parent and child paths.
     - Starts DB hooks through `startDBHooks(...)`.
     - Builds `capture.NewProxy(...)` with `MaxBodySize`, `ExcludePathPrefixes`, and DB-hook flush wiring.
     - Runs `server.Serve(listener)` until signal, duration timeout, or unexpected server error (propagated via channel and returned after cleanup).

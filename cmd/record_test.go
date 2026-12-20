@@ -65,6 +65,55 @@ func TestBuildDaemonChildArgs(t *testing.T) {
 	}
 }
 
+func TestBuildDaemonChildArgs_PropagatesVerboseAndQuiet(t *testing.T) {
+	oldCfgFile := cfgFile
+	oldRecordTarget := recordTarget
+	oldRecordDuration := recordDuration
+	oldVerbose := verbose
+	oldQuiet := quiet
+	t.Cleanup(func() {
+		cfgFile = oldCfgFile
+		recordTarget = oldRecordTarget
+		recordDuration = oldRecordDuration
+		verbose = oldVerbose
+		quiet = oldQuiet
+	})
+
+	cfgFile = ""
+	recordTarget = "http://old-api:8080"
+	recordDuration = ""
+	verbose = true
+	quiet = false
+
+	args := buildDaemonChildArgs("sess-v", ":18080", nil)
+	wantVerbose := []string{
+		"record",
+		"--target", "http://old-api:8080",
+		"--listen", ":18080",
+		"--session", "sess-v",
+		"--_daemon-child",
+		"--verbose",
+	}
+	if !reflect.DeepEqual(args, wantVerbose) {
+		t.Fatalf("verbose args = %v, want %v", args, wantVerbose)
+	}
+
+	verbose = false
+	quiet = true
+	args = buildDaemonChildArgs("sess-q", ":18080", nil)
+	wantQuiet := []string{
+		"record",
+		"--target", "http://old-api:8080",
+		"--listen", ":18080",
+		"--session", "sess-q",
+		"--_daemon-child",
+		"--quiet",
+	}
+	if !reflect.DeepEqual(args, wantQuiet) {
+		t.Fatalf("quiet args = %v, want %v", args, wantQuiet)
+	}
+}
+
 func newRecordTestCommand() *cobra.Command {
 	cmd := &cobra.Command{}
 	cmd.Flags().String("listen", ":18080", "")

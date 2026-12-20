@@ -16,9 +16,8 @@
 - Output results: files under `artifacts/request-bodies/` and opened `io.ReadCloser` handles.
 
 ## 4. Key Implementation Details
-- `SaveRequestBodyArtifact()` validates `sessionID` via `sessionDir()` and `recordID` via `validatePathSegment()`, writes `artifacts/request-bodies/<recordID>.bin`, and returns a slash-normalized session-relative path.
-- `OpenRequestBodyArtifact()` validates both `sessionID` and refs through `requestBodyArtifactPath()` before opening files.
-- Artifact reads and writes use the same `FileStore` mutex discipline as other store operations.
+- `SaveRequestBodyArtifact()` resolves and validates `sessionID` under `fs.mu.RLock()` plus `recordID` via `validatePathSegment()`, then streams `io.Copy` outside the store write lock into a temp file under `artifacts/request-bodies/` and commits `artifacts/request-bodies/<recordID>.bin` atomically via `os.Rename`, returning a slash-normalized session-relative path.
+- `OpenRequestBodyArtifact()` validates both `sessionID` and refs through `requestBodyArtifactPath()` before opening files under `fs.mu.RLock()`.
 
 ## 5. Dependencies
 - External: Go standard library only.

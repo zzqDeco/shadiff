@@ -22,3 +22,33 @@ func NewFileStore(baseDir string) (*FileStore, error) {
 	}
 	return &FileStore{baseDir: dir}, nil
 }
+
+func writeFileAtomic(dir, targetPath, pattern string, data []byte, perm os.FileMode) error {
+	tmpFile, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return fmt.Errorf("create temp %s: %w", filepath.Base(targetPath), err)
+	}
+	tmpName := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("write temp %s: %w", filepath.Base(targetPath), err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("close temp %s: %w", filepath.Base(targetPath), err)
+	}
+	if err := os.Chmod(tmpName, perm); err != nil {
+		return fmt.Errorf("chmod temp %s: %w", filepath.Base(targetPath), err)
+	}
+	if err := os.Rename(tmpName, targetPath); err != nil {
+		return fmt.Errorf("replace %s: %w", filepath.Base(targetPath), err)
+	}
+	cleanup = false
+	return nil
+}
