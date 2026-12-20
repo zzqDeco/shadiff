@@ -19,7 +19,7 @@ type CaptureConfig struct {
 
 // DBProxyConfig holds database proxy settings.
 type DBProxyConfig struct {
-	Type       string `json:"type"`       // mysql / postgres / mongo
+	Type       string `json:"type"`       // mysql / postgres / mongo / redis
 	ListenAddr string `json:"listenAddr"` // Proxy listen address
 	TargetAddr string `json:"targetAddr"` // Actual DB address
 }

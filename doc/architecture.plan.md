@@ -231,12 +231,13 @@ The reporter loads saved diff results, computes summary statistics (`DiffSummary
 
 ## 3. Database Protocol Proxying
 
-All three DB hooks follow the same architectural pattern: **transparent TCP proxy with client-to-server sniffing**.
+All four DB hooks follow the same architectural pattern: **transparent TCP proxy with client-to-server sniffing**.
 
 ### 3.1 MySQL Hook (`MySQLHook`)
 
 - **Protocol**: MySQL Client/Server Protocol (binary)
 - **Packet format**: 3-byte length (little-endian) + 1-byte sequence number + payload
+- **Command filtering**: only inspects command-phase packets with `seqID == 0` so handshake/auth packets are not misparsed as queries
 - **Captured commands**:
   - `COM_QUERY` (0x03): direct SQL text
   - `COM_STMT_PREPARE` (0x16): prepared statement SQL text
@@ -247,7 +248,7 @@ All three DB hooks follow the same architectural pattern: **transparent TCP prox
 
 - **Protocol**: PostgreSQL Frontend/Backend Protocol v3 (binary)
 - **Message format**: 1-byte message type + 4-byte length (big-endian, includes self) + payload
-- **Startup handling**: the first message (StartupMessage) has no type byte and is skipped
+- **Startup & TLS negotiation handling**: recognizes 8-byte `SSLRequest` (`80877103`) and `GSSENCRequest` (`80877104`) probes (advancing cleanly to `StartupMessage` when server declines TLS, or switching to encrypted passthrough if a TLS ClientHello `0x16 0x03` begins), and skips the typeless `StartupMessage`
 - **Captured messages**:
   - `'Q'` (Simple Query): null-terminated SQL string
   - `'P'` (Parse / Extended Query): statement name (null-terminated) + SQL string (null-terminated)
@@ -259,18 +260,19 @@ All three DB hooks follow the same architectural pattern: **transparent TCP prox
 - **Message format**: 16-byte header (4-byte length + 4-byte requestID + 4-byte responseTo + 4-byte opCode) + body
 - **Captured opcode**: `OP_MSG` (2013) only (modern MongoDB 3.6+)
 - **OP_MSG parsing**:
-  - 4-byte flagBits, then sections
+  - 4-byte flagBits (honoring bit 0 `checksumPresent` to exclude trailing 4-byte CRC32C checksum), then sections
   - Section kind 0 (body): single BSON document containing the command
-  - Section kind 1 (document sequence): skipped (length-delimited)
-- **BSON parsing**: simplified in-house parser (`simpleBSONToMap`) that extracts string, int32, int64, boolean, null, sub-document, and ObjectId types without the full `bson` library
+  - Section kind 1 (document sequence): parsed and merged into the command map by sequence identifier (e.g. `documents`, `updates`, `deletes`)
+- **BSON parsing**: extended lightweight in-house parser (`simpleBSONToMap` / `simpleBSONToArray`) supporting strings, signed int32, int64, double, boolean, null, embedded documents/arrays, ObjectId, UTC datetime, Binary, Regex, Timestamp, Decimal128, JS code/scope, and MinKey/MaxKey without pulling `mongo-driver` into the root module
 - **Recognized CRUD commands**: `find`, `insert`, `update`, `delete`, `aggregate`, `count`, `distinct`, `findAndModify`
-- **Extracted fields**: `$db` (database), collection name (from command value), `filter`, `updates`, `documents`
+- **Extracted fields**: `$db` (database), collection name (from command value), `filter`, `update`/`updates`, `documents`
 
 ### 3.4 Redis Hook (`RedisHook`)
 
-- **Protocol**: Redis Serialization Protocol over plaintext TCP
+- **Protocol**: Redis Serialization Protocol over plaintext TCP (bounded 16 MB parser buffer with line-level malformed-frame recovery)
 - **Captured commands**: RESP array commands and inline commands
-- **Extracted fields**: normalized command name, first primary key when identifiable, and redacted/encoded argument list
+- **Extracted fields**: normalized command name, primary key (`EVAL`/`EVALSHA` extract the first key from `numkeys > 0`), and redacted/encoded argument list
+- **Noise filtering**: lifecycle/connection commands (`PING`, `HELLO`, `CLIENT`, `AUTH`, `SELECT`, `QUIT`, `ECHO`, `COMMAND`) are filtered during semantic Redis diff
 - **Limitations**: does not terminate TLS or implement Redis Cluster routing awareness
 
 ### 3.5 Common Hook Architecture
@@ -316,10 +318,12 @@ All three DB hooks follow the same architectural pattern: **transparent TCP prox
     shadiff-2024-01-15.log             # Daily-rotated log files
   sessions/
     {sessionID}/                       # 8-char UUID prefix
-      session.json                     # Session metadata (JSON, pretty-printed)
+      session.json                     # Session metadata (atomic JSON write)
       records.jsonl                    # Recorded request/response pairs (JSONL)
-      replay-records.jsonl             # Replayed request/response pairs (JSONL)
-      diff-results.json                # Diff comparison results (JSON array, pretty-printed)
+      replay-records.jsonl             # Replayed request/response pairs (atomic JSONL replace)
+      diff-results.json                # Diff comparison results (atomic JSON write)
+      artifacts/
+        request-bodies/                # Full request-body artifacts (<recordID>.bin)
       pidfile                          # Daemon PID file (daemon mode only)
       daemon.log                       # Daemon output log (daemon mode only)
 ```
@@ -329,8 +333,8 @@ All three DB hooks follow the same architectural pattern: **transparent TCP prox
 Records are stored as JSONL (JSON Lines) -- one complete JSON object per line, newline-delimited. This format was chosen for:
 
 - **Append-only writes**: new records are appended without reading/rewriting the entire file.
-- **Streaming reads**: records can be read line-by-line with constant memory overhead per line.
-- **Crash resilience**: a partial write only corrupts the last line; the scanner skips malformed lines.
+- **Streaming reads & counting**: records are read and counted line-by-line with constant memory overhead per line.
+- **Crash resilience**: a partial write only corrupts the last line; `listRecords` logs a warning via `logger.Warn(...)` and skips malformed lines.
 - **Large line handling**: records are read using a streaming `bufio.Reader` (`ReadBytes('\n')`) without a hardcoded 10MB token limit so Base64-encoded bodies up to `maxBodySize` round-trip safely.
 
 Each JSONL line contains a complete `model.Record`:
@@ -403,13 +407,13 @@ Each JSONL line contains a complete `model.Record`:
 
 **Tradeoff**: No indexing, no concurrent multi-process access, no built-in retention policy beyond `maxSessions` config. File-level mutex serializes all writes within a single process.
 
-### 5.6 Simplified BSON Parser
+### 5.6 Lightweight In-House BSON Parser
 
-**Decision**: MongoDB wire protocol parsing uses an in-house simplified BSON parser instead of importing `go.mongodb.org/mongo-driver/bson`.
+**Decision**: MongoDB wire protocol parsing uses an extended lightweight in-house BSON parser instead of importing `go.mongodb.org/mongo-driver/bson` into the root module.
 
-**Benefit**: Zero external dependency for MongoDB support. Keeps the binary small.
+**Benefit**: Zero database-driver dependencies in the main `github.com/zzqDeco/shadiff` CLI module. Keeps `go install github.com/zzqDeco/shadiff@latest` fast and lean.
 
-**Tradeoff**: Cannot parse all BSON types (e.g., Decimal128, Regex, Code, Binary). Falls back to returning a partial map when encountering unknown types. Sufficient for extracting command type, collection name, database name, and basic filter/update documents.
+**Tradeoff**: Covers the core BSON types used in CRUD commands (string, int32, int64, double, boolean, null, arrays, sub-documents, ObjectId, UTC datetime, Binary, Regex, Timestamp, Decimal128, JS code/scope, MinKey/MaxKey) and `OP_MSG` Section Kind 1 document sequences; legacy/exotic BSON types fall back gracefully to returning a partial map.
 
 ### 5.7 Rule-Based Diff Filtering
 
@@ -417,15 +421,15 @@ Each JSONL line contains a complete `model.Record`:
 
 **Rationale**: API migrations commonly introduce expected differences (new timestamps, regenerated UUIDs, reordered fields). Without filtering, the diff report would be overwhelmed with noise. The rule system allows operators to progressively whittle down the report to only unexpected behavioral changes.
 
-**Built-in matchers**: `timestamp` (ISO 8601 patterns), `uuid` (RFC 4122 format), `numeric_tolerance` (configurable epsilon for floating-point drift).
+**Built-in matchers**: `timestamp` (ISO 8601 patterns), `uuid` (RFC 4122 format), `numeric_tolerance` (configurable per-rule or default epsilon for floating-point drift).
 
-### 5.8 Minimal Dependencies
+### 5.8 Minimal Root Dependencies & Submodule Isolation
 
-**Decision**: The project uses only two direct dependencies: `cobra` (CLI framework) and `uuid` (ID generation).
+**Decision**: The root module (`github.com/zzqDeco/shadiff`) carries only three direct dependencies: `cobra` (CLI framework), `uuid` (ID generation), and `yaml.v3` (YAML diff rule files). Heavy database drivers and `testcontainers-go` are isolated into dedicated submodules (`examples/e2e/api/go.mod` and `internal/integration/go.mod`).
 
-**Benefit**: Small binary size, fast compilation, minimal supply-chain risk. All protocol parsing, JSON diffing, HTML templating, and storage are implemented in-house using the Go standard library.
+**Benefit**: Small binary size, fast compilation and `go install`, minimal supply-chain risk. All protocol parsing, JSON diffing, HTML templating, daily log rotation, and atomic storage writes are implemented in-house using the Go standard library.
 
-**Tradeoff**: More code to maintain (e.g., the BSON parser, the JSON recursive differ). A library like `jsondiff` or `bson` would provide more robust handling at the cost of dependency weight.
+**Tradeoff**: Maintaining three `go.mod` files (`go.mod`, `examples/e2e/api/go.mod`, `internal/integration/go.mod`) requires running integration tests from `internal/integration/`.
 
 ---
 

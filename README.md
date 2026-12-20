@@ -32,66 +32,90 @@ Shadiff is a shadow traffic semantic comparison tool for cross-framework / cross
 ```
 shadiff/
 ├── main.go                            # CLI entry point
-├── go.mod                             # Go 1.25 module
+├── go.mod                             # Go 1.25 root module (github.com/zzqDeco/shadiff; minimal deps)
+├── AGENTS.md                          # Agent & contributor workflow guide
 ├── CLAUDE.md                          # Developer guide
 ├── cmd/                               # CLI commands
 │   ├── root.go                        # Cobra root, global flags
+│   ├── runtime.go                     # Config/flag precedence & runtime init
+│   ├── dbproxy.go                     # DB proxy spec parsing & hook group helpers
 │   ├── record.go                      # shadiff record
 │   ├── record_stop.go                 # shadiff record stop
-│   ├── record_status.go              # shadiff record status
+│   ├── record_status.go               # shadiff record status
 │   ├── replay.go                      # shadiff replay
 │   ├── diff.go                        # shadiff diff
 │   ├── report.go                      # shadiff report
-│   ├── session.go                     # shadiff session (list/show/delete)
+│   ├── session.go                     # shadiff session (list/show/inspect/delete)
 │   ├── doctor.go                      # shadiff doctor
 │   └── version.go                     # shadiff version
 ├── internal/
 │   ├── dbtype/                        # Supported DB proxy type registry
+│   ├── diagnostics/                   # Read-only doctor diagnostic service
+│   ├── sessioninspect/                # Session artifact & side-effect inspection service
 │   ├── model/                         # Core data models
 │   │   ├── session.go                 # Recording session
 │   │   ├── record.go                  # Single behavior record (request+response+side effects)
 │   │   ├── request.go                 # HTTP request/response models
-│   │   ├── sideeffect.go             # Side effect model (DB operations, external calls)
+│   │   ├── sideeffect.go              # Side effect model (DB operations, external calls)
 │   │   └── diff.go                    # Diff result model
 │   ├── config/                        # Configuration management
 │   │   ├── config.go                  # Config type definitions + DefaultConfig()
-│   │   └── store.go                   # JSON file store (~/.shadiff/config.json)
+│   │   ├── store.go                   # Deep-copy, atomic JSON file store (~/.shadiff/config.json)
+│   │   └── validate.go                # Startup config validation
 │   ├── capture/                       # Traffic capture layer
-│   │   ├── proxy.go                   # HTTP reverse proxy (httputil.ReverseProxy)
-│   │   ├── recorder.go               # Unified recorder, assembles Record and persists
+│   │   ├── proxy.go                   # HTTP reverse proxy (with Flush/Hijack/Unwrap)
+│   │   ├── recorder.go                # Unified recorder, request-scoped attribution & persistence
 │   │   └── dbhook/                    # Database protocol proxies
-│   │       ├── hook.go                # DBHook interface definition
+│   │       ├── hook.go                # DBHook interface + Group fan-in/flush
 │   │       ├── tcp_proxy.go           # Shared transparent TCP proxy lifecycle
 │   │       ├── mysql.go               # MySQL protocol proxy (COM_QUERY parsing)
-│   │       ├── postgres.go            # PostgreSQL protocol proxy (Simple/Extended Query)
-│   │       ├── mongo.go               # MongoDB protocol proxy (OP_MSG Wire Protocol)
+│   │       ├── postgres.go            # PostgreSQL protocol proxy (SSLRequest + Simple/Extended Query)
+│   │       ├── mongo.go               # MongoDB protocol proxy (OP_MSG + lightweight BSON)
 │   │       └── redis.go               # Redis protocol proxy (RESP command parsing)
 │   ├── storage/                       # Storage layer
 │   │   ├── store.go                   # SessionStore/RecordStore/DiffStore interfaces
-│   │   └── filestore.go              # Filesystem implementation (JSONL)
+│   │   ├── filestore.go               # FileStore constructor & shared atomic write helper
+│   │   ├── filestore_session.go       # Session CRUD & pruning
+│   │   ├── filestore_record.go        # Streaming JSONL read/write/count & atomic replay replace
+│   │   ├── filestore_artifact.go      # Lock-free atomic request-body artifact storage
+│   │   ├── filestore_diff.go          # Atomic diff result persistence
+│   │   └── filestore_path.go          # Session & artifact path-safety validation
 │   ├── replay/                        # Replay engine
-│   │   ├── engine.go                  # Replay orchestrator
-│   │   ├── worker.go                  # Concurrent worker pool
-│   │   └── transform.go              # Request transformation (host/header substitution)
+│   │   ├── engine.go                  # Replay orchestrator with context cancellation
+│   │   ├── worker.go                  # Concurrent worker pool (redirects disabled)
+│   │   └── transform.go               # Request transformation (base-path join + header rewrite)
 │   ├── diff/                          # Semantic diff engine
 │   │   ├── engine.go                  # Diff orchestrator, pairs records by sequence
 │   │   ├── sideeffects.go             # Side-effect comparer registry
-│   │   ├── json.go                    # JSON structural recursive diff
-│   │   ├── db.go                      # SQL database diff (MySQL/PostgreSQL)
-│   │   ├── mongo.go                   # MongoDB operation diff
-│   │   ├── redis.go                   # Redis command diff
-│   │   └── rules.go                   # Diff rules + built-in matchers
+│   │   ├── json.go                    # Exact 64-bit numeric + recursive structural JSON diff
+│   │   ├── db.go                      # SQL database diff (quote-aware normalization, per-DB-type)
+│   │   ├── mongo.go                   # MongoDB structural operation diff
+│   │   ├── redis.go                   # Redis command diff (lifecycle noise filtering)
+│   │   ├── rules.go                   # Diff rules + built-in matchers + validation
+│   │   └── rule_loader.go             # JSON/YAML rule file loader
 │   ├── reporter/                      # Report generation
 │   │   ├── reporter.go                # Reporter interface + factory
-│   │   ├── terminal.go                # Colored terminal output
+│   │   ├── terminal.go                # Colored terminal output (supports NO_COLOR)
 │   │   ├── json.go                    # JSON format
-│   │   └── html.go                    # HTML report (embedded template)
+│   │   ├── html.go                    # HTML report (pre-parsed embedded template)
+│   │   └── summary.go                 # Grouped HTTP/SQL/MongoDB/Redis difference summary
 │   ├── daemon/                        # Daemon process management
 │   │   ├── pidfile.go                 # PID file read/write/check
 │   │   ├── process_unix.go            # Unix process detach + signals
 │   │   └── process_windows.go         # Windows process detach + signals
-│   └── logger/                        # Structured logging
-│       └── logger.go                  # slog + daily rotation
+│   ├── logger/                        # Structured logging
+│   │   └── logger.go                  # slog + cross-midnight daily rotation
+│   └── integration/                   # Isolated Go submodule for Docker DB integration tests
+│       ├── go.mod
+│       └── db_sideeffects_test.go
+├── examples/e2e/                      # Official reproducible Docker Compose E2E demo
+│   ├── api/                           # Isolated Go submodule for demo API services
+│   │   ├── go.mod
+│   │   ├── main.go
+│   │   └── Dockerfile
+│   ├── assert/main.go                 # Zero-third-party-dep E2E assertion & summary helper
+│   ├── docker-compose.yml
+│   └── run.sh
 ├── plan/                              # Development roadmap
 └── logs/                              # Runtime logs (gitignored)
 ```
@@ -121,19 +145,20 @@ go build -o shadiff .
 - **Trunk-Based Development**: `main` is the only ongoing development branch.
 - Develop in focused, short-lived `feat/*`, `fix/*`, `refactor/*`, `docs/*`, `test/*`, or `chore/*` branches created from `main`, open a pull request targeting `main`, and squash-merge after CI checks pass.
 - **Immutable Releases**: Cut releases by pushing a new `release/vMAJOR.MINOR.PATCH` branch from the exact verified `main` commit (`git push origin main:refs/heads/release/vX.Y.Z`). Published `release/v*` branches and their tags are permanent archives — never delete, force-push, or append commits to them. Any fix must land on `main` and cut a new version.
+- **GitHub Rulesets**: Repository-level rulesets protect `refs/heads/main` (PR required, `Test and build` and `DB side-effect integration` required status checks, squash/rebase merge only, no deletion/force-push), `refs/heads/release/v*` (no update/force-push/deletion after creation), and `refs/tags/v*` (no rewrite/deletion after creation).
 
 GitHub Actions run `go vet ./...`, `go test -race -count=1 ./...`, and `go build -o shadiff .` on pushes and pull requests for `main`. Pushing a new `release/vMAJOR.MINOR.PATCH` branch from `main` validates immutability and source alignment, runs CI verification, builds Linux, macOS, and Windows archives for amd64 and arm64, verifies archive contents and version metadata, publishes SHA-256 checksums, creates the permanent tag, and publishes the GitHub Release.
 
 Release assets can be checked locally after building `dist/`:
 
 ```bash
-bash scripts/verify-release-assets.sh dist v0.1.1
+bash scripts/verify-release-assets.sh dist v0.8.0
 ```
 
-Docker-backed database integration tests are opt-in and are not part of the default unit test command:
+Docker-backed database integration tests live in the isolated `internal/integration` Go submodule so the root `go.mod` stays free of database drivers and Testcontainers:
 
 ```bash
-go test -v -tags integration ./internal/integration -count=1 -timeout=20m
+(cd internal/integration && go test -v -tags integration . -count=1 -timeout=20m)
 ```
 
 The official E2E demo also has a manual GitHub Actions workflow named `E2E`. It runs the Docker Compose demo on demand and uploads the `.work` artifacts plus summary JSON for inspection.

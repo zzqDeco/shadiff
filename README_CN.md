@@ -32,66 +32,90 @@ Shadiff 是一个影子流量语义对拍工具，用于跨框架/跨语言的 A
 ```
 shadiff/
 ├── main.go                            # CLI 入口
-├── go.mod                             # Go 1.25 模块
+├── go.mod                             # Go 1.25 根模块（github.com/zzqDeco/shadiff，极简依赖）
+├── AGENTS.md                          # Agent 与贡献者交付规约
 ├── CLAUDE.md                          # 开发者指南
 ├── cmd/                               # CLI 命令
 │   ├── root.go                        # Cobra 根命令，全局 flags
+│   ├── runtime.go                     # 配置/Flag 优先级与运行时初始化
+│   ├── dbproxy.go                     # DB 代理参数解析与 hook 组管理
 │   ├── record.go                      # shadiff record
 │   ├── record_stop.go                 # shadiff record stop
-│   ├── record_status.go              # shadiff record status
+│   ├── record_status.go               # shadiff record status
 │   ├── replay.go                      # shadiff replay
 │   ├── diff.go                        # shadiff diff
 │   ├── report.go                      # shadiff report
-│   ├── session.go                     # shadiff session (list/show/delete)
+│   ├── session.go                     # shadiff session (list/show/inspect/delete)
 │   ├── doctor.go                      # shadiff doctor
 │   └── version.go                     # shadiff version
 ├── internal/
 │   ├── dbtype/                        # 支持的 DB 代理类型注册表
+│   ├── diagnostics/                   # 只读 doctor 环境诊断服务
+│   ├── sessioninspect/                # 会话产物与副作用巡检服务
 │   ├── model/                         # 核心数据模型
 │   │   ├── session.go                 # 录制会话
 │   │   ├── record.go                  # 单条行为记录（请求+响应+副作用）
 │   │   ├── request.go                 # HTTP 请求/响应模型
-│   │   ├── sideeffect.go             # 副作用模型（DB 操作、外部调用）
+│   │   ├── sideeffect.go              # 副作用模型（DB 操作、外部调用）
 │   │   └── diff.go                    # 差异结果模型
 │   ├── config/                        # 配置管理
 │   │   ├── config.go                  # 配置类型定义 + DefaultConfig()
-│   │   └── store.go                   # JSON 文件存储（~/.shadiff/config.json）
+│   │   ├── store.go                   # 深拷贝、原子写 JSON 文件存储（~/.shadiff/config.json）
+│   │   └── validate.go                # 启动配置校验
 │   ├── capture/                       # 流量采集层
-│   │   ├── proxy.go                   # HTTP 反向代理（httputil.ReverseProxy）
-│   │   ├── recorder.go               # 统一录制器，组装 Record 并持久化
+│   │   ├── proxy.go                   # HTTP 反向代理（支持 Flush/Hijack/Unwrap）
+│   │   ├── recorder.go                # 统一录制器，请求作用域归属与持久化
 │   │   └── dbhook/                    # 数据库协议代理
-│   │       ├── hook.go                # DBHook 接口定义
+│   │       ├── hook.go                # DBHook 接口 + Group 汇聚/flush
 │   │       ├── tcp_proxy.go           # 共享透明 TCP 代理生命周期
 │   │       ├── mysql.go               # MySQL 协议代理（COM_QUERY 解析）
-│   │       ├── postgres.go            # PostgreSQL 协议代理（Simple/Extended Query）
-│   │       ├── mongo.go               # MongoDB 协议代理（OP_MSG Wire Protocol）
+│   │       ├── postgres.go            # PostgreSQL 协议代理（SSLRequest + Simple/Extended Query）
+│   │       ├── mongo.go               # MongoDB 协议代理（OP_MSG + 轻量 BSON 解析）
 │   │       └── redis.go               # Redis 协议代理（RESP 命令解析）
 │   ├── storage/                       # 存储层
 │   │   ├── store.go                   # SessionStore/RecordStore/DiffStore 接口
-│   │   └── filestore.go              # 文件系统实现（JSONL）
+│   │   ├── filestore.go               # FileStore 构造与共享原子写 helper
+│   │   ├── filestore_session.go       # 会话 CRUD 与淘汰清理
+│   │   ├── filestore_record.go        # JSONL 流式读写/计数与原子替换回放记录
+│   │   ├── filestore_artifact.go      # 无写锁流式原子写请求体 artifact
+│   │   ├── filestore_diff.go          # 差异结果原子持久化
+│   │   └── filestore_path.go          # 会话与 artifact 路径安全校验
 │   ├── replay/                        # 回放引擎
-│   │   ├── engine.go                  # 回放编排器
-│   │   ├── worker.go                  # 并发 Worker Pool
-│   │   └── transform.go              # 请求变换（host/header 替换）
+│   │   ├── engine.go                  # 支持上下文取消的回放编排器
+│   │   ├── worker.go                  # 并发 Worker Pool（禁用自动重定向）
+│   │   └── transform.go               # 请求变换（路径拼接 + header 替换）
 │   ├── diff/                          # 语义对拍引擎
 │   │   ├── engine.go                  # 对拍编排器，按序号配对记录
 │   │   ├── sideeffects.go             # 副作用 comparer 注册表
-│   │   ├── json.go                    # JSON 结构化递归 diff
-│   │   ├── db.go                      # SQL 数据库对比（MySQL/PostgreSQL）
-│   │   ├── mongo.go                   # MongoDB 操作对比
-│   │   ├── redis.go                   # Redis 命令对比
-│   │   └── rules.go                   # 对拍规则 + 内置匹配器
+│   │   ├── json.go                    # 64 位精确数值 + 递归结构化 JSON diff
+│   │   ├── db.go                      # SQL 数据库对比（引号感知归一化、按 DB 类型分组）
+│   │   ├── mongo.go                   # MongoDB 结构化操作对比
+│   │   ├── redis.go                   # Redis 命令对比（过滤生命周期噪声命令）
+│   │   ├── rules.go                   # 对拍规则 + 内置匹配器 + 规则校验
+│   │   └── rule_loader.go             # JSON/YAML 规则文件加载器
 │   ├── reporter/                      # 报告生成
 │   │   ├── reporter.go                # Reporter 接口 + 工厂
-│   │   ├── terminal.go                # 终端彩色输出
+│   │   ├── terminal.go                # 终端彩色输出（支持 NO_COLOR）
 │   │   ├── json.go                    # JSON 格式
-│   │   └── html.go                    # HTML 报告（内嵌模板）
+│   │   ├── html.go                    # HTML 报告（预解析内嵌模板）
+│   │   └── summary.go                 # HTTP/SQL/MongoDB/Redis 分类差异摘要
 │   ├── daemon/                        # 守护进程管理
 │   │   ├── pidfile.go                 # PID 文件读写/检查
 │   │   ├── process_unix.go            # Unix 进程分离 + 信号
 │   │   └── process_windows.go         # Windows 进程分离 + 信号
-│   └── logger/                        # 结构化日志
-│       └── logger.go                  # slog + 日志轮转
+│   ├── logger/                        # 结构化日志
+│   │   └── logger.go                  # slog + 跨零点自动按日轮转
+│   └── integration/                   # 独立 Go 子模块（Docker 数据库集成测试）
+│       ├── go.mod
+│       └── db_sideeffects_test.go
+├── examples/e2e/                      # 官方可复现 Docker Compose E2E demo
+│   ├── api/                           # 独立 Go 子模块（demo API 服务）
+│   │   ├── go.mod
+│   │   ├── main.go
+│   │   └── Dockerfile
+│   ├── assert/main.go                 # 零三方依赖 E2E 断言与摘要工具
+│   ├── docker-compose.yml
+│   └── run.sh
 ├── plan/                              # 开发路线图
 └── logs/                              # 运行日志（gitignored）
 ```
@@ -121,19 +145,20 @@ go build -o shadiff .
 - **单主干开发（Trunk-Based Development）**：`main` 是唯一的持续开发分支。
 - 日常开发从 `main` 切出聚焦的短期工作分支（`feat/*`、`fix/*`、`refactor/*`、`docs/*`、`test/*`、`chore/*`），向 `main` 发起 PR，待 CI 检查通过后 squash-merge 合入。
 - **不可变版本归档（Immutable Releases）**：发版时从已验证的精确 `main` 提交推送新的 `release/vMAJOR.MINOR.PATCH` 分支（`git push origin main:refs/heads/release/vX.Y.Z`）。已发布的 `release/v*` 分支和对应 tag 为永久归档，严禁删除、强推或追加提交；任何修复都必须先合入 `main` 并切出新版本。
+- **平台级 GitHub Rulesets 保护**：仓库已开启平台级 Rulesets 保护 `refs/heads/main`（强制通过 PR 且通过 `Test and build` 与 `DB side-effect integration` 检查，仅允许 squash/rebase 合并，禁止删除与强推）、`refs/heads/release/v*`（创建后禁止修改/强推/删除）以及 `refs/tags/v*`（创建后禁止改写/删除）。
 
 GitHub Actions 会在 `main` 的 push / pull request 上运行 `go vet ./...`、`go test -race -count=1 ./...` 和 `go build -o shadiff .`。从 `main` 推送新的 `release/vMAJOR.MINOR.PATCH` 分支时，发布流水线会校验分支不可变性与 `main` SHA 一致性、运行 CI 验证、构建 Linux/macOS/Windows 的 amd64/arm64 压缩包、校验压缩包内容与版本元数据、生成 SHA-256 校验和、自动打永久 tag 并发布 GitHub Release。
 
 构建出 `dist/` 后可以在本地校验发布资产：
 
 ```bash
-bash scripts/verify-release-assets.sh dist v0.1.1
+bash scripts/verify-release-assets.sh dist v0.8.0
 ```
 
-Docker-backed 数据库集成测试是可选测试，不包含在默认单元测试命令中：
+Docker-backed 数据库集成测试独立存放在 `internal/integration` Go 子模块中，确保根 `go.mod` 不引入数据库驱动与 Testcontainers：
 
 ```bash
-go test -v -tags integration ./internal/integration -count=1 -timeout=20m
+(cd internal/integration && go test -v -tags integration . -count=1 -timeout=20m)
 ```
 
 官方 E2E demo 也提供一个名为 `E2E` 的手动 GitHub Actions workflow。它按需运行 Docker Compose demo，并上传 `.work` 产物和 summary JSON 供检查。
