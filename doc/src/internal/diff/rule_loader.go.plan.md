@@ -20,12 +20,13 @@
   - parse errors wrapped with format-specific context
 
 ## 4. Key Implementation Details
-- `RulesFromConfig(...)` performs a field-by-field conversion from `config.Rule` to `diff.Rule`, cloning path slices.
+- `RulesFromConfig(...)` performs a field-by-field conversion from `config.Rule` to `diff.Rule`, cloning path slices and optional `Tolerance` pointers.
 - `LoadRulesFile(path string)`:
   - reads the entire file
   - switches on file extension
   - uses YAML parsing for `.yaml` / `.yml`
   - uses JSON parsing for all other extensions
+  - validates all loaded rules via `ValidateRules(rules)` before returning
 - The loader does not apply rules; it only prepares them for the diff engine.
 
 ## 5. Dependencies

@@ -145,6 +145,9 @@ func buildSummary(opts options) (acceptanceSummary, error) {
 
 	for _, result := range report.Results {
 		for _, diff := range result.Differences {
+			if diff.Ignored {
+				continue
+			}
 			switch diff.Kind {
 			case model.DiffStatusCode, model.DiffHeader, model.DiffBody, model.DiffBodyField:
 				summary.HTTPMatch = false

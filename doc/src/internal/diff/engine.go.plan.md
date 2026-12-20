@@ -21,9 +21,9 @@
   - `EngineConfig` -- configuration with `SessionID`, `Rules []Rule`, `IgnoreOrder bool`, `IgnoreHeaders []string`.
 - Exported functions/methods:
   - `NewEngine(store, cfg)` -- constructs an `Engine`:
-    1. Merges `DefaultIgnoreHeaders()` with user-specified headers into a lookup map.
-    2. Creates a `RuleSet` from user rules plus built-in matchers (`TimestampMatcher`, `UUIDMatcher`, `NumericToleranceMatcher` with 0.001 tolerance).
-    3. Initializes a `JSONDiffer` with the `IgnoreOrder` setting.
+    1. Merges `DefaultIgnoreHeaders()` with user-specified headers into a canonicalized lookup map (`textproto.CanonicalMIMEHeaderKey`).
+    2. Creates a `RuleSet` from user rules plus built-in matchers (`TimestampMatcher`, `UUIDMatcher`, `NumericToleranceMatcher` with 0.001 default tolerance).
+    3. Initializes a `JSONDiffer` with `IgnoreOrder` and `RuleSet`.
   - `Run()` -- main execution method that:
     1. Loads original records via `ListRecords` and replay records via `ListReplayRecords`.
     2. Builds a replay lookup map indexed by sequence number.
@@ -38,7 +38,8 @@
     4. Side-effect comparison via `CompareSideEffects`, which dispatches through the comparer registry.
     5. Applies `RuleSet` to mark ignorable differences.
     6. Determines overall match (true only if all non-ignored differences are absent).
-  - `compareHeaders(expected, actual)` -- iterates expected headers, skipping ignored ones, and reports missing or differing headers as warnings.
+  - `compareHeaders(expected, actual)` -- canonicalizes both maps with `textproto.CanonicalMIMEHeaderKey`, iterates the sorted key union, skips ignored headers, and reports missing, extra, or differing (`!slices.Equal`) headers as warnings.
+  - `limitDiffs(diffs, match)` -- stably prioritizes unignored error-severity diffs before unignored warnings/info and ignored diffs when truncating to `maxDiffs`, appending a truncation marker.
 - Key behaviors:
   - Records are matched by sequence number, not by ID or request content.
   - Replay records with `Error` set are surfaced as explicit diff failures rather than being treated as missing replay data.
@@ -62,5 +63,5 @@
 ## 7. Maintenance Notes
 - The `NumericToleranceMatcher` tolerance (0.001) is hardcoded; consider making it configurable via `EngineConfig`.
 - SQL, MongoDB, and Redis side effects are compared semantically through the side-effect comparer registry; residual count comparison remains only for side-effect types that do not have a registered semantic comparer.
-- Header comparison only checks expected headers against actual; extra headers in the replay response are not reported.
+- Header comparison canonicalizes keys case-insensitively and symmetrically reports missing, extra, and differing response headers in deterministic sorted order.
 - Errors during `SaveResults` are logged but do not fail the run; callers should be aware that results may not be persisted.

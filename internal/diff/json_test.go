@@ -235,3 +235,46 @@ func TestJSONDiffer_ExpectedJSONActualNot(t *testing.T) {
 		t.Errorf("unexpected message: %s", diffs[0].Message)
 	}
 }
+
+func TestJSONDiffer_Preserves64BitIntegerPrecision(t *testing.T) {
+	d := &JSONDiffer{}
+	expected := []byte(`{"id":9007199254740993,"count":10}`)
+	actual := []byte(`{"id":9007199254740992,"count":10.0}`)
+
+	diffs := d.Compare(expected, actual)
+	if len(diffs) != 1 {
+		t.Fatalf("expected 1 diff for 64-bit integer mismatch, got %d: %+v", len(diffs), diffs)
+	}
+	if diffs[0].Path != "body.id" {
+		t.Fatalf("diff path = %q, want body.id", diffs[0].Path)
+	}
+}
+
+func TestJSONDiffer_TrailingGarbageFallsBackToNonJSON(t *testing.T) {
+	d := &JSONDiffer{}
+	expected := []byte(`{"ok":true} trailing`)
+	actual := []byte(`{"ok":true}`)
+
+	diffs := d.Compare(expected, actual)
+	if len(diffs) != 1 || diffs[0].Kind != model.DiffBody {
+		t.Fatalf("expected non-JSON body diff for trailing garbage, got %+v", diffs)
+	}
+}
+
+func TestJSONDiffer_IgnoreOrder_WithRuleSetPairsObjectsIgnoringDynamicFields(t *testing.T) {
+	rs := DefaultRules()
+	d := &JSONDiffer{IgnoreOrder: true, RuleSet: rs}
+
+	expected := []byte(`{"items":[{"id":1,"createdAt":"2024-01-01T00:00:00Z"},{"id":2,"createdAt":"2024-01-01T00:00:01Z"}]}`)
+	actual := []byte(`{"items":[{"id":2,"createdAt":"2025-02-02T12:00:01Z"},{"id":1,"createdAt":"2025-02-02T12:00:00Z"}]}`)
+
+	diffs := rs.Apply(d.Compare(expected, actual))
+	if len(diffs) != 2 {
+		t.Fatalf("expected 2 ignored timestamp diffs, got %+v", diffs)
+	}
+	for _, diff := range diffs {
+		if !diff.Ignored {
+			t.Fatalf("expected diff %+v to be ignored", diff)
+		}
+	}
+}

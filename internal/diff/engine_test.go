@@ -254,3 +254,62 @@ func TestEngineRun_UsesRedisSideEffectComparer(t *testing.T) {
 		t.Fatalf("unexpected differences: %+v", results[0].Differences)
 	}
 }
+
+func TestEngineRun_HeaderComparisonCanonicalizedAndSymmetric(t *testing.T) {
+	store, session := newDiffStore(t)
+	if err := store.AppendRecord(session.ID, &model.Record{
+		ID:        "orig-1",
+		SessionID: session.ID,
+		Sequence:  1,
+		Request:   model.HTTPRequest{Method: "GET", Path: "/headers"},
+		Response: model.HTTPResponse{
+			StatusCode: 200,
+			Headers: map[string][]string{
+				"x-custom-ignore": {"v1"},
+				"content-type":    {"application/json"},
+				"X-Only-Orig":     {"a"},
+			},
+			Body: []byte(`{"ok":true}`),
+		},
+	}); err != nil {
+		t.Fatalf("AppendRecord() error: %v", err)
+	}
+	if err := store.AppendReplayRecord(session.ID, &model.Record{
+		ID:        "replay-1",
+		SessionID: session.ID,
+		Sequence:  1,
+		Request:   model.HTTPRequest{Method: "GET", Path: "/headers"},
+		Response: model.HTTPResponse{
+			StatusCode: 200,
+			Headers: map[string][]string{
+				"X-Custom-Ignore": {"v2"},
+				"Content-Type":    {"application/json"},
+				"X-Only-Replay":   {"b"},
+			},
+			Body: []byte(`{"ok":true}`),
+		},
+	}); err != nil {
+		t.Fatalf("AppendReplayRecord() error: %v", err)
+	}
+
+	engine := NewEngine(store, EngineConfig{
+		SessionID:     session.ID,
+		IgnoreHeaders: []string{"x-custom-ignore"},
+	})
+	results, err := engine.Run()
+	if err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+	if len(results) != 1 || results[0].Match {
+		t.Fatalf("expected non-matching result with missing/extra headers, got %+v", results)
+	}
+	if len(results[0].Differences) != 2 {
+		t.Fatalf("expected exactly 2 header diffs (missing + extra), got %+v", results[0].Differences)
+	}
+	if results[0].Differences[0].Path != "headers.X-Only-Orig" || results[0].Differences[1].Path != "headers.X-Only-Replay" {
+		t.Fatalf("unexpected sorted header diffs: %+v", results[0].Differences)
+	}
+	if !strings.Contains(results[0].Differences[1].Message, "extra response header") {
+		t.Fatalf("expected extra response header message, got %+v", results[0].Differences[1])
+	}
+}

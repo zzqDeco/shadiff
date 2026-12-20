@@ -17,16 +17,16 @@
 
 ## 4. Key Implementation Details
 - Structs/interfaces:
-  - `JSONDiffer` -- comparator struct with `IgnoreOrder bool` flag controlling array comparison mode.
+  - `JSONDiffer` -- comparator struct with `IgnoreOrder bool` flag controlling array comparison mode and optional `RuleSet *RuleSet` for rule-aware unordered array pairing.
 - Exported functions/methods:
   - `Compare(expected, actual)` -- entry point that:
-    1. Attempts to unmarshal both inputs as JSON.
+    1. Decodes both inputs via `json.NewDecoder` with `UseNumber()` and rejects trailing tokens.
     2. Falls back to raw byte comparison if expected is not valid JSON.
     3. Reports an error if expected is JSON but actual is not.
     4. Delegates to `compareValues` for recursive structural comparison.
 - Unexported functions/methods:
   - `compareValues(path, expected, actual)` -- recursive comparator that:
-    - Handles type mismatches with special numeric coercion (int/float interop from `json.Unmarshal`).
+    - Compares numeric values via `numbersEqual` (`Int64` -> `Uint64` -> bounded `big.Rat` -> `Float64`), preserving full 64-bit integer precision.
     - Dispatches to `compareObjects` for maps, `compareArrays` for slices, or `reflect.DeepEqual` for primitives.
   - `compareObjects(path, expected, actual)` -- compares JSON objects:
     - Collects all keys from both sides, sorts them for deterministic output.
@@ -35,8 +35,9 @@
   - `compareArrays(path, expected, actual)` -- compares JSON arrays:
     - Reports length differences.
     - Delegates to ordered (index-by-index) or unordered comparison based on `IgnoreOrder`.
-  - `compareArraysUnordered(path, expected, actual)` -- best-match pairing:
-    - For each expected element, finds the first unused actual element with zero differences.
+  - `compareArraysUnordered(path, expected, actual)` -- two-pass best-match pairing:
+    - Pass 1 pairs exact 0-diff matches first.
+    - Pass 2 (when `RuleSet` is set) pairs remaining elements whose nested differences are all ignored by `RuleSet`, emitting those ignored differences so summary `IgnoreCount` remains accurate.
     - Reports unmatched expected elements as errors and unmatched actual elements as warnings.
 - Key behaviors:
   - All diff paths use dot notation with array indices (e.g., `body.items[0].name`).

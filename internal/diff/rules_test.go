@@ -290,6 +290,147 @@ func TestPathPattern_ArrayWildcard(t *testing.T) {
 	}
 }
 
+func TestPathPattern_ArrayWildcard_DoesNotMatchNonNumeric(t *testing.T) {
+	rs := NewRuleSet([]Rule{
+		{
+			Name:  "ignore_array_ids",
+			Kind:  "ignore",
+			Paths: []string{"body.items[*].id"},
+		},
+	})
+
+	diffs := []model.Difference{
+		{Kind: model.DiffBodyField, Path: "body.items[12].id", Expected: "a", Actual: "b"},
+		{Kind: model.DiffBodyField, Path: "body.items[extra].id", Expected: "c", Actual: "d"},
+		{Kind: model.DiffBodyField, Path: "body.items[abc].id", Expected: "e", Actual: "f"},
+	}
+
+	result := rs.Apply(diffs)
+	if !result[0].Ignored {
+		t.Error("expected body.items[12].id to be ignored")
+	}
+	if result[1].Ignored {
+		t.Error("expected body.items[extra].id NOT to match [*]")
+	}
+	if result[2].Ignored {
+		t.Error("expected body.items[abc].id NOT to match [*]")
+	}
+}
+
+func TestRuleSet_Apply_IgnoreRuleWithPatternAndFirstMatchWins(t *testing.T) {
+	rs := NewRuleSet([]Rule{
+		{
+			Name:    "ignore_req_prefix",
+			Kind:    "ignore",
+			Paths:   []string{"body.token"},
+			Pattern: `^req-[0-9]+$`,
+		},
+		{
+			Name:  "fallback_ignore_all",
+			Kind:  "ignore",
+			Paths: []string{"body.token"},
+		},
+	})
+
+	matching := rs.Apply([]model.Difference{
+		{Kind: model.DiffBodyField, Path: "body.token", Expected: "req-100", Actual: "req-200"},
+	})
+	if !matching[0].Ignored || matching[0].Rule != "ignore_req_prefix" {
+		t.Fatalf("expected first matching rule to win, got %+v", matching[0])
+	}
+
+	rsStrict := NewRuleSet([]Rule{
+		{
+			Name:    "ignore_req_prefix",
+			Kind:    "ignore",
+			Paths:   []string{"body.token"},
+			Pattern: `^req-[0-9]+$`,
+		},
+	})
+	nonMatching := rsStrict.Apply([]model.Difference{
+		{Kind: model.DiffBodyField, Path: "body.token", Expected: "req-100", Actual: "other-200"},
+	})
+	if nonMatching[0].Ignored {
+		t.Fatalf("expected pattern mismatch not to be ignored, got %+v", nonMatching[0])
+	}
+}
+
+func TestRuleSet_Apply_CustomNumericToleranceOverride(t *testing.T) {
+	tol := 0.5
+	rs := NewRuleSet([]Rule{
+		{
+			Name:      "score_tol",
+			Kind:      "custom",
+			Paths:     []string{"body.score"},
+			Matcher:   "numeric_tolerance",
+			Tolerance: &tol,
+		},
+	}, NumericToleranceMatcher{Tolerance: 0.001})
+
+	diffs := rs.Apply([]model.Difference{
+		{Kind: model.DiffBodyField, Path: "body.score", Expected: 10.0, Actual: 10.4},
+		{Kind: model.DiffBodyField, Path: "body.score", Expected: 10.0, Actual: 10.9},
+	})
+	if !diffs[0].Ignored {
+		t.Fatal("expected diff within custom tolerance 0.5 to be ignored")
+	}
+	if diffs[1].Ignored {
+		t.Fatal("expected diff exceeding custom tolerance 0.5 not to be ignored")
+	}
+}
+
+func TestValidateRules(t *testing.T) {
+	negTol := -0.1
+	validTol := 0.05
+	cases := []struct {
+		name    string
+		rules   []Rule
+		wantErr bool
+	}{
+		{
+			name: "valid ignore and custom rules",
+			rules: []Rule{
+				{Name: "r1", Kind: "ignore", Paths: []string{"body.id"}, Pattern: `^\d+$`},
+				{Name: "r2", Kind: "custom", Paths: []string{"body.score"}, Matcher: "numeric_tolerance", Tolerance: &validTol},
+			},
+		},
+		{
+			name:    "unsupported kind",
+			rules:   []Rule{{Name: "bad", Kind: "transform", Paths: []string{"body.id"}}},
+			wantErr: true,
+		},
+		{
+			name:    "empty paths",
+			rules:   []Rule{{Name: "bad", Kind: "ignore"}},
+			wantErr: true,
+		},
+		{
+			name:    "invalid regex",
+			rules:   []Rule{{Name: "bad", Kind: "ignore", Paths: []string{"body.id"}, Pattern: "["}},
+			wantErr: true,
+		},
+		{
+			name:    "unknown custom matcher",
+			rules:   []Rule{{Name: "bad", Kind: "custom", Paths: []string{"body.id"}, Matcher: "unknown"}},
+			wantErr: true,
+		},
+		{
+			name:    "negative tolerance",
+			rules:   []Rule{{Name: "bad", Kind: "custom", Paths: []string{"body.score"}, Matcher: "numeric_tolerance", Tolerance: &negTol}},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateRules(tc.rules)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ValidateRules() error = %v, wantErr = %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestFormatPath(t *testing.T) {
 	tests := []struct {
 		name     string
