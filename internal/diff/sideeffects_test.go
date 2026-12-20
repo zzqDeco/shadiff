@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 func TestDefaultSideEffectComparersCoverSupportedDBTypes(t *testing.T) {

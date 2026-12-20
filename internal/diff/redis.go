@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // CompareRedisSideEffects compares Redis command side effects.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -13,8 +14,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"shadiff/internal/config"
-	"shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
 )
 
 // Status is the result state for a diagnostic check.
@@ -235,6 +236,15 @@ func checkPathStatus(id, path string, expectDir bool) Check {
 	if expectDir && !info.IsDir() {
 		return Check{ID: id, Status: Error, Message: "Path exists but is not a directory", Detail: map[string]any{"path": path}}
 	}
+	if expectDir && info.IsDir() {
+		f, probeErr := os.CreateTemp(path, ".shadiff-doctor-*")
+		if probeErr != nil {
+			return Check{ID: id, Status: Error, Message: "Directory is not writable", Detail: map[string]any{"path": path, "error": probeErr.Error()}}
+		}
+		probePath := f.Name()
+		_ = f.Close()
+		_ = os.Remove(probePath)
+	}
 	return Check{ID: id, Status: Pass, Message: "Path is available", Detail: map[string]any{"path": path}}
 }
 
@@ -319,7 +329,7 @@ func checkListenAddrAvailable(addr string) Check {
 }
 
 // PrintReport writes the terminal doctor report.
-func PrintReport(w interface{ Write([]byte) (int, error) }, report Report) {
+func PrintReport(w io.Writer, report Report) {
 	fmt.Fprintln(w, "Shadiff Doctor")
 	fmt.Fprintf(w, "Version: %s\n", report.Version)
 	fmt.Fprintf(w, "Commit: %s\n", report.Commit)

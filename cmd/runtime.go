@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/config"
 )
 
 type appRuntime struct {

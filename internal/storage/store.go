@@ -1,6 +1,6 @@
 package storage
 
-import "shadiff/internal/model"
+import "github.com/zzqDeco/shadiff/internal/model"
 
 // SessionStore defines the interface for session storage
 type SessionStore interface {

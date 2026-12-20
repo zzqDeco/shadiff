@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"shadiff/internal/daemon"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/daemon"
+	"github.com/zzqDeco/shadiff/internal/model"
 
 	"github.com/spf13/cobra"
 )

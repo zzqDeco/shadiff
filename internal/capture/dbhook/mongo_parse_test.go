@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // buildBSONString creates a BSON UTF-8 string element: type(1) + key(cstring) + strlen(4) + value + null

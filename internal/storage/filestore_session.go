@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 
 	"github.com/google/uuid"
 )

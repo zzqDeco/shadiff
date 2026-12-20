@@ -91,7 +91,7 @@ jobs:
           mkdir -p dist
           commit="$(git rev-parse --short HEAD)"
           build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          ldflags="-X shadiff/cmd.Version=${RELEASE_VERSION} -X shadiff/cmd.Commit=${commit} -X shadiff/cmd.BuildDate=${build_date}"
+          ldflags="-X github.com/zzqDeco/shadiff/cmd.Version=${RELEASE_VERSION} -X github.com/zzqDeco/shadiff/cmd.Commit=${commit} -X github.com/zzqDeco/shadiff/cmd.BuildDate=${build_date}"
 
           targets=(
             "linux amd64"

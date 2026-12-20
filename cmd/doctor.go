@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"shadiff/internal/diagnostics"
+	"github.com/zzqDeco/shadiff/internal/diagnostics"
 
 	"github.com/spf13/cobra"
 )

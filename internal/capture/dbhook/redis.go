@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // RedisHook is a Redis protocol proxy that parses client commands.

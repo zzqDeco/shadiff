@@ -6,7 +6,7 @@
 |---|---|
 | Total source files (non-test `.go`) | 61 |
 | Test files (`*_test.go`) | 43 |
-| Project tooling files | 11 |
+| Project tooling files | 13 |
 | Project-level docs (`doc/*.md`) | 6 |
 | File-level docs (`doc/src/**/*.plan.md`) | 61 |
 | Project-level coverage | 100% |
@@ -42,6 +42,7 @@
 | Entry Point | 1 | `main.go` |
 | Release Tooling | 1 | `scripts/verify-release-assets.sh` |
 | Demo Tooling | 3 | `examples/e2e/api/Dockerfile`, `examples/e2e/docker-compose.yml`, `examples/e2e/run.sh` |
+| Submodule Definitions | 2 | `examples/e2e/api/go.mod`, `internal/integration/go.mod` |
 | Demo Data Initialization | 3 | `examples/e2e/init/mongo.js`, `examples/e2e/init/mysql.sql`, `examples/e2e/init/postgres.sql` |
 | GitHub Actions Workflows | 4 | `.github/workflows/ci.yml`, `.github/workflows/integration.yml`, `.github/workflows/release.yml`, `.github/workflows/e2e.yml` |
 | Demo API | 1 | `examples/e2e/api/main.go` |
@@ -90,4 +91,5 @@ The following directories and file patterns are excluded from the documentation 
 | FileStore implementation split by responsibility | 2026-06-30 |
 | E2E assertion helper inventory added | 2026-06-30 |
 | Command tests split by command | 2026-06-30 |
-| Last updated | 2026-06-30 |
+| Module renamed to `github.com/zzqDeco/shadiff` and E2E/integration submodules split | 2026-12-21 |
+| Last updated | 2026-12-21 |

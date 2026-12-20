@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // CompareDBSideEffects compares SQL database (MySQL/PostgreSQL) side effects.

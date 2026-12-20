@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"shadiff/internal/daemon"
-	"shadiff/internal/model"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/daemon"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/storage"
 
 	"github.com/spf13/cobra"
 )

@@ -4,8 +4,8 @@ import (
 	"encoding/binary"
 	"time"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // PostgresHook is a PostgreSQL protocol proxy that parses Simple/Extended Query messages.

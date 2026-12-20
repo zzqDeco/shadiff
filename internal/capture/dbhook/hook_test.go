@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 type fakeHook struct {

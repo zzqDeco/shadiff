@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 func buildMySQLQueryPacket(query string) []byte {

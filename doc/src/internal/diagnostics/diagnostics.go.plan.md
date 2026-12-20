@@ -5,7 +5,7 @@
 - Source file: internal/diagnostics/diagnostics.go
 - Doc file: doc/src/internal/diagnostics/diagnostics.go.plan.md
 - File type: Go source
-- Module: shadiff/internal/diagnostics
+- Module: github.com/zzqDeco/shadiff/internal/diagnostics
 
 ## 2. Core Responsibility
 - Builds the read-only `shadiff doctor` diagnostic report.
@@ -17,16 +17,16 @@
 - Output results: `Report` containing version/build metadata, resolved paths, check list, and pass/warn/error/skip summary.
 
 ## 4. Key Implementation Details
-- `BuildReport()` never creates config files or data directories; missing config is a warning and defaults are used for validation context.
+- `BuildReport()` never creates config files or missing data/log directories; missing config or missing paths are reported as warnings. When `storage.dataDir` or `log.logDir` already exists, `checkPathStatus()` performs a temporary-file writeability probe (removing the probe file immediately) and reports an error if the directory is not writable.
 - `CommandRunner` makes Docker and Docker Compose checks testable without depending on the host environment.
 - `DefaultE2EAddrs()` returns the official E2E demo listen addresses.
 - `RunExternalCommand()` is the production external-command runner with a short timeout.
-- `PrintReport()` centralizes terminal rendering so `cmd/doctor.go` stays a thin command adapter.
+- `PrintReport(w io.Writer, report Report)` centralizes terminal rendering so `cmd/doctor.go` stays a thin command adapter.
 
 ## 5. Dependencies
 - Internal:
-  - `shadiff/internal/config` for config defaults and validation.
-  - `shadiff/internal/dbtype` for supported DB proxy types.
+  - `github.com/zzqDeco/shadiff/internal/config` for config defaults and validation.
+  - `github.com/zzqDeco/shadiff/internal/dbtype` for supported DB proxy types.
 - External: Go standard library only.
 
 ## 6. Change Impact

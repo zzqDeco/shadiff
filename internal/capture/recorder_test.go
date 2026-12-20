@@ -3,8 +3,8 @@ package capture
 import (
 	"testing"
 
-	"shadiff/internal/model"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/storage"
 )
 
 func newRecorderTestFixture(t *testing.T) (*storage.FileStore, *model.Session, *Recorder) {

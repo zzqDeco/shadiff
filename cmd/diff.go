@@ -6,11 +6,11 @@ import (
 	"os"
 	"strings"
 
-	"shadiff/internal/diff"
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
-	"shadiff/internal/reporter"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/diff"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/reporter"
+	"github.com/zzqDeco/shadiff/internal/storage"
 
 	"github.com/spf13/cobra"
 )

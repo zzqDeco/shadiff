@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
 
 	"github.com/google/uuid"
 )

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // newTestStore creates a FileStore backed by a temporary directory.

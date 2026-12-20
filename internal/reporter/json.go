@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // JSONReporter generates reports in JSON format

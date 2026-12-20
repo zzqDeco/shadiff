@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // Matcher is a custom matcher interface

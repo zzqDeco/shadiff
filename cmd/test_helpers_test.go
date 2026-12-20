@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"shadiff/internal/config"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/storage"
 )
 
 func withRuntimeConfig(t *testing.T, mutate func(*config.AppConfig)) string {

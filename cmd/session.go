@@ -7,9 +7,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"shadiff/internal/model"
-	"shadiff/internal/sessioninspect"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/sessioninspect"
+	"github.com/zzqDeco/shadiff/internal/storage"
 
 	"github.com/spf13/cobra"
 )

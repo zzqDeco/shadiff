@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/config"
 )
 
 func TestInitRuntime_UsesExplicitConfigPath(t *testing.T) {

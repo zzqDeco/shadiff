@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // TerminalReporter outputs reports to the terminal (with optional ANSI color).

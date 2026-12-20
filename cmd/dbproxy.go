@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"shadiff/internal/capture/dbhook"
-	"shadiff/internal/config"
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/capture/dbhook"
+	"github.com/zzqDeco/shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 var newDBHook = dbhook.NewHook

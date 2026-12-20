@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 func TestBuildSummaryDetectsExpectedSideEffectDiffs(t *testing.T) {

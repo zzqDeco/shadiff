@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // SaveResults saves diff results.

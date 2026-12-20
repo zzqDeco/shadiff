@@ -3,8 +3,8 @@ package diff
 import (
 	"fmt"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // SideEffectComparer compares one semantic class of side effects.

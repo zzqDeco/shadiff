@@ -28,9 +28,12 @@ jobs:
         with:
           go-version: '1.25.x'
           cache: true
+          cache-dependency-path: internal/integration/go.sum
 
       - name: Download dependencies
+        working-directory: internal/integration
         run: go mod download
 
       - name: Run integration tests
-        run: go test -v -tags integration ./internal/integration -count=1 -timeout=20m
+        working-directory: internal/integration
+        run: go test -v -tags integration . -count=1 -timeout=20m

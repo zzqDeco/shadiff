@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"shadiff/internal/model"
-	"shadiff/internal/sessioninspect"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/sessioninspect"
 
 	"github.com/spf13/cobra"
 )

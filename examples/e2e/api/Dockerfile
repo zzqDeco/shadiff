@@ -4,11 +4,11 @@ ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY=${GOPROXY}
 
 WORKDIR /src
-COPY go.mod go.sum ./
+COPY examples/e2e/api/go.mod examples/e2e/api/go.sum ./
 RUN go mod download
 
-COPY examples/e2e/api ./examples/e2e/api
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /demo-api ./examples/e2e/api
+COPY examples/e2e/api ./
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /demo-api .
 
 FROM alpine:3.22
 

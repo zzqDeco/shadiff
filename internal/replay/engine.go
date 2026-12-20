@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/storage"
 )
 
 // Engine is the replay engine that coordinates reading and replaying recorded data

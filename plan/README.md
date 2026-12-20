@@ -37,6 +37,7 @@
 | `plan/v0.7-dbhook-mongo-redis-and-diff.plan.md` | Extend lightweight in-house Mongo OP_MSG/BSON parsing and structural diff, harden Redis framing/noise filtering, and tighten residual side-effect handling | Completed |
 | `plan/v0.7-capture-streaming-and-concurrency-guard.plan.md` | Add Flush/Hijack/Unwrap streaming support to capture proxy and track/warn on ambiguous concurrent DB side-effect attribution | Completed |
 | `plan/v0.8-runtime-logger-config-storage-hardening.plan.md` | Harden logger daily rotation/concurrency, config deep-copy/atomic updates/validation, storage atomic writes/streaming count, and CLI daemon flag/update error handling | Completed |
+| `plan/v0.8-module-path-and-dependency-split.plan.md` | Rename module to `github.com/zzqDeco/shadiff`, split `examples/e2e/api` and `internal/integration` submodules, and polish diagnostics/session inspection | Completed |
 
 ## Phase History
 

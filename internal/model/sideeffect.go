@@ -1,6 +1,6 @@
 package model
 
-import "shadiff/internal/dbtype"
+import "github.com/zzqDeco/shadiff/internal/dbtype"
 
 // SideEffectType represents the type of side effect
 type SideEffectType string

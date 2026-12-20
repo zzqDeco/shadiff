@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 type protocolParser interface {

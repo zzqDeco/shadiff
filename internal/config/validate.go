@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
 )
 
 // Validate checks whether the config contains supported and internally

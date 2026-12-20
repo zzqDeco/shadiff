@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"shadiff/cmd"
+	"github.com/zzqDeco/shadiff/cmd"
 )
 
 func main() {
