@@ -43,7 +43,7 @@
   - **Session resolution**: The `resolveSession()` function provides flexible lookup -- accepts either a session UUID or a human-readable name. When multiple name matches exist, it selects the first (latest) and prints a disambiguation message.
   - **Replay DB proxies**: Resolves `--db-proxy` CLI values first, falls back to `replay.dbProxies` from config, starts DB hooks when present, and wires their grouped side-effect channel plus flush barrier into the replay engine.
   - **Serial replay enforcement**: When replay DB proxies are enabled, rejects `concurrency > 1` with a clear validation error because DB side-effect attribution is request-window based.
-  - **Engine configuration**: Creates a `replay.EngineConfig` with session ID, target URL, concurrency, delay, `MaxBodySize` (from `capture.maxBodySize`), optional side-effect channel parameters, and optional DB-hook flush settings, then delegates execution to `engine.Run()`.
+  - **Engine configuration**: Creates a `replay.EngineConfig` with session ID, target URL, concurrency, delay, `MaxBodySize` (from `capture.maxBodySize`), optional side-effect channel parameters, and optional DB-hook flush settings, then delegates execution to `engine.RunContext(runCtx)` backed by `signal.NotifyContext` (`os.Interrupt`, `syscall.SIGTERM`).
   - **Error counting**: Iterates over results to count entries with non-nil `Error` fields for the summary.
   - **Session update**: After replay, updates the session's status to `SessionReplayed` and records the target URL. Errors during update are silently ignored.
 

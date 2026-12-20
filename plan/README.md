@@ -30,6 +30,7 @@
 | `plan/trunk-based-branching-alignment.plan.md` | Align branch management and release automation to trunk-based `main` development and immutable `release/vX.Y.Z` branches | Completed |
 | `plan/p0-lifecycle-and-flush.plan.md` | Fix DB proxy Stop hang, replay flush window timing, record bind error handling, and Windows daemon stop signal | Completed |
 | `plan/p0-storage-safety-and-jsonl.plan.md` | Enforce FileStore session/record path safety, remove 10MB JSONL scanner line cap, and bound replay response body capture | Completed |
+| `plan/v0.6-replay-fidelity-and-parallel-flush.plan.md` | Parallelize DB-hook flushes, atomically replace replay records, disable replay redirects, add context cancellation, and normalize base-path joining | Completed |
 
 ## Phase History
 

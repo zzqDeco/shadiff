@@ -3,6 +3,9 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"shadiff/internal/capture/dbhook"
@@ -92,6 +95,13 @@ func runReplay(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("invalid replay timeout: %w", err)
 	}
 
+	baseCtx := cmd.Context()
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	runCtx, stopSignals := signal.NotifyContext(baseCtx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+
 	var (
 		sideEffectCh chan model.SideEffect
 		hooks        *dbhook.Group
@@ -99,7 +109,7 @@ func runReplay(cmd *cobra.Command, args []string) error {
 	)
 	if len(dbProxies) > 0 {
 		sideEffectCh = make(chan model.SideEffect, 4096)
-		hookCtx, cancel := context.WithCancel(context.Background())
+		hookCtx, cancel := context.WithCancel(runCtx)
 		hookCancel = cancel
 		hooks, err = startDBHooks(hookCtx, sideEffectCh, dbProxies)
 		if err != nil {
@@ -125,7 +135,7 @@ func runReplay(cmd *cobra.Command, args []string) error {
 	})
 
 	// Execute replay
-	results, err := engine.Run()
+	results, err := engine.RunContext(runCtx)
 	if err != nil {
 		return fmt.Errorf("replay failed: %w", err)
 	}

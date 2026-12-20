@@ -95,7 +95,7 @@ shadiff replay -s "user-module-migration" -t http://localhost:9090 -c 5
 | `--delay` | | | No | Delay between requests (e.g. `100ms`) |
 | `--db-proxy` | | | No | DB proxy specification (repeatable); overrides `replay.dbProxies`, enables replay-time DB side-effect capture, and requires `--concurrency 1` |
 
-**Behavior**: Resolves the session by ID or name, loads all recorded records, replays them against the target using a configurable worker pool, and saves replay records to `replay-records.jsonl`. Replay prefers full request-body artifacts referenced by `HTTPRequest.BodyRef` when present, and falls back to inline `Request.Body` for historical sessions. When `--db-proxy` is set, replay uses those CLI DB proxy values; otherwise it falls back to `replay.dbProxies` from config. When replay DB proxies are enabled, replay captures DB side effects into replay records using request-window attribution, flushes hook-delivered telemetry before each replay window is finalized, and rejects concurrency above 1. Updates the session status to `replayed`.
+**Behavior**: Resolves the session by ID or name, loads all recorded records, replays them against the target using a configurable worker pool (without following 3xx redirects, and supporting SIGINT/SIGTERM cancellation), and atomically replaces `replay-records.jsonl` upon completion. Replay prefers full request-body artifacts referenced by `HTTPRequest.BodyRef` when present, and falls back to inline `Request.Body` for historical sessions. When `--db-proxy` is set, replay uses those CLI DB proxy values; otherwise it falls back to `replay.dbProxies` from config. When replay DB proxies are enabled, replay captures DB side effects into replay records using request-window attribution, flushes hook-delivered telemetry before each replay window is finalized, and rejects concurrency above 1. Updates the session status to `replayed`.
 
 ---
 
@@ -278,8 +278,9 @@ type RecordStore interface {
 
 **Implementor**: `FileStore` (`internal/storage/filestore.go`)
 
-`FileStore` also provides two additional methods not in the interface:
+`FileStore` also provides additional methods not in the interface:
 - `AppendReplayRecord(sessionID, record)` -- appends to `replay-records.jsonl`
+- `ReplaceReplayRecords(sessionID, records)` -- atomically replaces `replay-records.jsonl` via temp file + rename
 - `ListReplayRecords(sessionID)` -- reads from `replay-records.jsonl`
 - `SaveRequestBodyArtifact(sessionID, recordID, src)` -- writes the full request body to `artifacts/request-bodies/<recordID>.bin`
 - `OpenRequestBodyArtifact(sessionID, ref)` -- opens a stored request-body artifact by its session-relative path
@@ -558,7 +559,7 @@ After raw differences are computed, the `RuleSet.Apply()` method processes them:
 | `Proxy` | `Recorder` | `Recorder.BeginRequestScope(int64)` / `Recorder.FinishRequestScope(int64, *model.Record)` | Direct method call |
 | `DBHook` | `Recorder` | `model.SideEffect` | Buffered channel (cap 1000) |
 | `Recorder` | `FileStore` | `AppendRecord(sessionID, *model.Record)` | JSONL file append |
-| `replay.Engine` | `FileStore` | `AppendReplayRecord(sessionID, *model.Record)` | JSONL file append |
+| `replay.Engine` | `FileStore` | `ReplaceReplayRecords(sessionID, []model.Record)` | Atomic JSONL file replace |
 | `diff.Engine` | `FileStore` | `SaveResults(sessionID, []model.DiffResult)` | JSON file write |
 | `FileStore` | `diff.Engine` | `ListRecords` / `ListReplayRecords` | JSONL file read |
 | `FileStore` | `reporter` | `LoadResults(sessionID)` | JSON file read |

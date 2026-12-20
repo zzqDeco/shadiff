@@ -72,6 +72,15 @@ func NewEngine(store *storage.FileStore, cfg EngineConfig) *Engine {
 
 // Run executes the replay and returns all replay results
 func (e *Engine) Run() ([]ReplayResult, error) {
+	return e.RunContext(context.Background())
+}
+
+// RunContext executes the replay with cancellation support and returns all replay results.
+func (e *Engine) RunContext(ctx context.Context) ([]ReplayResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
 	// Read recorded records
 	records, err := e.store.ListRecords(e.sessionID)
 	if err != nil {
@@ -96,24 +105,36 @@ func (e *Engine) Run() ([]ReplayResult, error) {
 
 	var results []ReplayResult
 	if e.sideEffectCh != nil {
-		results = e.executeSequentialWithSideEffects(records)
+		results, err = e.executeSequentialWithSideEffects(ctx, records)
 		e.dropPendingSideEffects()
+		if err != nil {
+			return nil, err
+		}
 	} else {
-		results = e.pool.Execute(records, e.delay)
+		results = e.pool.ExecuteContext(ctx, records, e.delay)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 
-	// Save replay records
+	// Save replay records atomically so repeated replays do not accumulate duplicates.
 	successCount := 0
 	errorCount := 0
-	for _, r := range results {
-		if r.Error != nil {
+	replayedRecords := make([]model.Record, len(results))
+	for i := range results {
+		if results[i].Error != nil {
 			errorCount++
 		} else {
 			successCount++
 		}
-		if err := e.store.AppendReplayRecord(e.sessionID, &r.Replayed); err != nil {
-			logger.Error("save replay record failed", err, "sequence", r.Original.Sequence)
+		if results[i].Replayed.SessionID == "" {
+			results[i].Replayed.SessionID = e.sessionID
 		}
+		replayedRecords[i] = results[i].Replayed
+	}
+	if err := e.store.ReplaceReplayRecords(e.sessionID, replayedRecords); err != nil {
+		logger.Error("save replay records failed", err, "session", e.sessionID)
+		return nil, fmt.Errorf("failed to save replay records: %w", err)
 	}
 
 	logger.ReplayEvent("replay_completed",
@@ -127,12 +148,18 @@ func (e *Engine) Run() ([]ReplayResult, error) {
 	return results, nil
 }
 
-func (e *Engine) executeSequentialWithSideEffects(records []model.Record) []ReplayResult {
+func (e *Engine) executeSequentialWithSideEffects(ctx context.Context, records []model.Record) ([]ReplayResult, error) {
 	results := make([]ReplayResult, len(records))
 
 	for i, rec := range records {
-		result := e.pool.replayOne(rec)
-		e.flushSideEffects()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		result := e.pool.replayOneContext(ctx, rec)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		e.flushSideEffects(ctx)
 		windowEnd := time.Now().UnixMilli()
 		if result.FinishedAt > windowEnd {
 			windowEnd = result.FinishedAt
@@ -141,11 +168,13 @@ func (e *Engine) executeSequentialWithSideEffects(records []model.Record) []Repl
 		result.Replayed.SideEffects = e.takeSideEffectsWindow(result.StartedAt, windowEnd)
 		results[i] = result
 		if e.delay > 0 && i < len(records)-1 {
-			time.Sleep(e.delay)
+			if !sleepWithContext(ctx, e.delay) {
+				return nil, ctx.Err()
+			}
 		}
 	}
 
-	return results
+	return results, nil
 }
 
 func (e *Engine) takeSideEffectsWindow(startedAt, finishedAt int64) []model.SideEffect {
@@ -211,12 +240,15 @@ func (e *Engine) drainSideEffects() {
 	}
 }
 
-func (e *Engine) flushSideEffects() {
+func (e *Engine) flushSideEffects(parent context.Context) {
 	if e.flusher == nil {
 		return
 	}
 
-	ctx := context.Background()
+	ctx := parent
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	cancel := func() {}
 	if e.flushTimeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, e.flushTimeout)

@@ -20,9 +20,9 @@
   - `WorkerPool` -- holds concurrency level, shared `*http.Client`, `TransformConfig`, and the `FileStore` needed to open request-body artifacts.
   - `ReplayResult` -- result struct with `Original` (recorded record), `Replayed` (replay record), and `Error`.
 - Exported functions/methods:
-  - `NewWorkerPool(store, concurrency, timeout, retryCount, transform)` -- creates a pool with a shared HTTP client configured with the given timeout and access to storage-backed request body artifacts.
+  - `NewWorkerPool(store, concurrency, timeout, retryCount, transform)` -- creates a pool with a shared HTTP client configured with the given timeout, `CheckRedirect` returning `http.ErrUseLastResponse` (preserving 3xx responses verbatim), and access to storage-backed request body artifacts.
   - `SetMaxBodySize(maxBodySize)` -- bounds inline response body capture per replay request while still draining the response stream and recording the full `BodyLen` (values `<= 0` disable truncation).
-  - `Execute(records, delay)` -- replays all records, choosing sequential mode when concurrency <= 1 or concurrent fan-out otherwise. Returns results in input order.
+  - `Execute(records, delay)` / `ExecuteContext(ctx, records, delay)` -- replays all records with optional cancellation support, choosing sequential mode when concurrency <= 1 or concurrent fan-out otherwise. Returns results in input order.
 - Unexported functions/methods:
   - `replayOne(original)` -- executes a single replay:
     1. Builds the replay request, preferring `HTTPRequest.BodyRef` artifacts and falling back to inline `Request.Body`.
@@ -34,7 +34,7 @@
   - `buildReplayRequest(original)` -- opens artifact-backed request bodies when present and constructs the outgoing `*http.Request`.
 - Key behaviors:
   - Concurrent mode uses a channel-based job queue with `sync.WaitGroup`; results are written to a pre-allocated slice by index, avoiding race conditions.
-  - Each replayed record gets a new 8-char UUID ID.
+  - Each replayed record gets a new 8-char UUID ID and inherits `SessionID` from the original record.
   - The `SideEffects` field is initialized to an empty slice (not nil) on successful replays.
   - The delay is applied between requests in both sequential and concurrent modes.
   - On transient transport errors when `retryCount > 0`, `replayOne` refreshes `result.StartedAt` before each retry attempt so DB side effects from failed earlier attempts fall outside the winning attempt's attribution window.

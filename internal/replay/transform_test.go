@@ -252,3 +252,55 @@ func TestTransform_EmptyBody(t *testing.T) {
 		t.Errorf("method: got %q, want %q", result.Method, http.MethodGet)
 	}
 }
+
+func TestTransform_BasePathAndTrailingSlashNormalization(t *testing.T) {
+	tests := []struct {
+		name    string
+		baseURL string
+		reqPath string
+		query   string
+		wantURL string
+	}{
+		{
+			name:    "trailing slash on base URL avoids double slash",
+			baseURL: "http://localhost:8080/",
+			reqPath: "/api/users",
+			wantURL: "http://localhost:8080/api/users",
+		},
+		{
+			name:    "base URL path prefix preserved without double slash",
+			baseURL: "http://localhost:8080/v2/",
+			reqPath: "/users",
+			query:   "active=1",
+			wantURL: "http://localhost:8080/v2/users?active=1",
+		},
+		{
+			name:    "base URL path prefix without trailing slash",
+			baseURL: "http://localhost:8080/v2",
+			reqPath: "/users",
+			wantURL: "http://localhost:8080/v2/users",
+		},
+		{
+			name:    "empty request path defaults to slash",
+			baseURL: "http://localhost:8080",
+			reqPath: "",
+			wantURL: "http://localhost:8080/",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := Transform(model.HTTPRequest{
+				Method: http.MethodGet,
+				Path:   tt.reqPath,
+				Query:  tt.query,
+			}, TransformConfig{TargetBaseURL: tt.baseURL})
+			if req == nil {
+				t.Fatal("expected non-nil request")
+			}
+			if got := req.URL.String(); got != tt.wantURL {
+				t.Fatalf("URL = %q, want %q", got, tt.wantURL)
+			}
+		})
+	}
+}

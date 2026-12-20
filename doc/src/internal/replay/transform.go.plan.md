@@ -23,7 +23,7 @@
     - `HeaderRemove []string` -- headers to delete from the request.
 - Exported functions/methods:
   - `Transform(req, cfg)` -- builds an `*http.Request` by:
-    1. Constructing the full URL from `TargetBaseURL` + `req.Path` + optional query string.
+    1. Parsing `TargetBaseURL` and joining its path prefix cleanly with `req.Path` (avoiding double slashes and defaulting empty paths to `/`) plus optional query string.
     2. Creating an `http.Request` with the original method and body.
     3. Copying all original headers.
     4. Removing headers listed in `cfg.HeaderRemove`.

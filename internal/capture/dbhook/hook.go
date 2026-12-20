@@ -3,6 +3,7 @@ package dbhook
 import (
 	"context"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -151,17 +152,41 @@ func NewGroup(ctx context.Context, hooks []DBHook, sink chan<- model.SideEffect)
 
 // Flush waits for each hook to parse already-seen traffic and for forwarded side effects to reach sink.
 func (g *Group) Flush(ctx context.Context) error {
-	var firstErr error
+	var (
+		errMu    sync.Mutex
+		firstErr error
+	)
+	recordErr := func(err error) {
+		if err == nil {
+			return
+		}
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		errMu.Unlock()
+	}
+
+	var hookWG sync.WaitGroup
 	for _, hook := range g.hooks {
-		if err := hook.Flush(ctx); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		hookWG.Add(1)
+		go func(h DBHook) {
+			defer hookWG.Done()
+			recordErr(h.Flush(ctx))
+		}(hook)
 	}
+	hookWG.Wait()
+
+	var fwdWG sync.WaitGroup
 	for _, forwarder := range g.forwarders {
-		if err := forwarder.WaitDrained(ctx); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		fwdWG.Add(1)
+		go func(f *sideEffectForwarder) {
+			defer fwdWG.Done()
+			recordErr(f.WaitDrained(ctx))
+		}(forwarder)
 	}
+	fwdWG.Wait()
+
 	return firstErr
 }
 

@@ -363,3 +363,37 @@ func TestProxy_FlushTimeoutDoesNotPreventRecording(t *testing.T) {
 		t.Fatalf("records len = %d, want 1", len(records))
 	}
 }
+
+func TestProxy_PreservesTargetBasePathPrefix(t *testing.T) {
+	var upstreamPath string
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	store, session := newProxyTestStore(t)
+	recorder := NewRecorder(session.ID, store)
+	defer recorder.Stop()
+
+	proxy, err := NewProxy(target.URL+"/api/v1/", recorder, ProxyOptions{})
+	if err != nil {
+		t.Fatalf("NewProxy() error: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "http://proxy.local/users/42", nil)
+	resp := httptest.NewRecorder()
+	proxy.ServeHTTP(resp, req)
+
+	if upstreamPath != "/api/v1/users/42" {
+		t.Fatalf("upstream path = %q, want %q", upstreamPath, "/api/v1/users/42")
+	}
+
+	records, err := store.ListRecords(session.ID)
+	if err != nil {
+		t.Fatalf("ListRecords() error: %v", err)
+	}
+	if len(records) != 1 || records[0].Request.Path != "/users/42" {
+		t.Fatalf("recorded path = %+v, want /users/42", records)
+	}
+}

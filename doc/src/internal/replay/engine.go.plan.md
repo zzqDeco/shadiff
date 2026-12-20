@@ -13,7 +13,7 @@
 
 ## 3. Inputs & Outputs
 - Input sources: `*storage.FileStore` for reading recorded records; `EngineConfig` struct with session ID, target URL, concurrency, timeout, delay settings, an optional replay DB side-effect channel, and an optional side-effect flusher.
-- Output results: `[]ReplayResult` containing original/replayed record pairs and errors; replay records are also persisted to storage via `AppendReplayRecord`.
+- Output results: `[]ReplayResult` containing original/replayed record pairs and errors; replay records are persisted atomically to storage via `ReplaceReplayRecords`.
 
 ## 4. Key Implementation Details
 - Structs/interfaces:
@@ -21,14 +21,15 @@
   - `EngineConfig` -- configuration struct with fields: `SessionID`, `TargetURL`, `Concurrency`, `Timeout`, `RetryCount`, `Delay`, `MaxBodySize`, `SideEffectCh`, `Flusher`, and `FlushTimeout`.
 - Exported functions/methods:
   - `NewEngine(store, cfg)` -- constructs an `Engine` with defaults (30s timeout, concurrency 1 minimum); creates a `TransformConfig` from the target URL and initializes the `WorkerPool`.
-  - `Run()` -- main execution method that:
+  - `Run()` -- delegates to `RunContext(context.Background())`.
+  - `RunContext(ctx)` -- context-aware execution method that:
     1. Loads recorded records from storage via `ListRecords`.
     2. Returns an error if no records exist.
     3. Rejects `concurrency > 1` when replay DB side-effect capture is enabled.
-    4. Delegates execution either to `WorkerPool.Execute` or to a serial replay path that captures DB side effects by request window.
-    5. Iterates results and persists every replay record, including failures, via `AppendReplayRecord`.
-    5. Logs start/completion events with success/error counts.
-    6. Returns all `ReplayResult` entries.
+    4. Delegates execution either to `WorkerPool.ExecuteContext` or to a serial replay path that captures DB side effects by request window.
+    5. Aborts without overwriting existing `replay-records.jsonl` if `ctx` is cancelled before completion.
+    6. Populates `Replayed.SessionID` when unset and atomically replaces `replay-records.jsonl` via `ReplaceReplayRecords`.
+    7. Logs start/completion events with success/error counts and returns all `ReplayResult` entries.
 - Key behaviors:
   - Replay failures are still materialized as replay records with `Error` populated so downstream diff can report the actual failure rather than a missing replay record.
   - When replay DB side-effect capture is enabled, each replay result records request start and finish timestamps; the engine flushes the hook group after `replayOne()`, updates the window right boundary after the flush completes so side effects parsed during the flush barrier remain inside the window, and attaches only the side effects whose timestamps fall within `[StartedAt, windowEnd]`.
