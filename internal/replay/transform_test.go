@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 func TestTransform_BasicRequest(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strconv"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // JSONDiffer is a structured JSON difference comparator

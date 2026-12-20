@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"shadiff/internal/model"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/storage"
 )
 
 type roundTripperFunc func(*http.Request) (*http.Response, error)

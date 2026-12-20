@@ -3,7 +3,7 @@ package diff
 import (
 	"testing"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 func TestDefaultRules(t *testing.T) {

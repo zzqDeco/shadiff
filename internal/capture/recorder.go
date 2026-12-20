@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/storage"
 )
 
 // Recorder is a unified recorder that receives Records and persists them to storage

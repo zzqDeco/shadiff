@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"shadiff/internal/config"
-	"shadiff/internal/daemon"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/daemon"
+	"github.com/zzqDeco/shadiff/internal/model"
 
 	"github.com/spf13/cobra"
 )

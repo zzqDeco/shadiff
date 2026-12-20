@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"shadiff/internal/config"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 func TestRulesFromConfig(t *testing.T) {

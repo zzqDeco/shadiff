@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"shadiff/internal/config"
-	"shadiff/internal/diagnostics"
+	"github.com/zzqDeco/shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/diagnostics"
 
 	"github.com/spf13/cobra"
 )

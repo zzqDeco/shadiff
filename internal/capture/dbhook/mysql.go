@@ -3,8 +3,8 @@ package dbhook
 import (
 	"time"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // MySQLHook is a MySQL protocol proxy that parses COM_QUERY packets to capture SQL statements.

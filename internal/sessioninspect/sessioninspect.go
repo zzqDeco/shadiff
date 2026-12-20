@@ -6,9 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
-	"shadiff/internal/dbtype"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/dbtype"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // Store is the storage capability needed for session inspection.
@@ -21,16 +22,17 @@ type Store interface {
 
 // Report describes session artifacts and side-effect counts.
 type Report struct {
-	Session           model.Session         `json:"session"`
-	DataDir           string                `json:"dataDir"`
-	SessionDir        string                `json:"sessionDir"`
-	Files             map[string]FileStatus `json:"files"`
-	RecordCount       int                   `json:"recordCount"`
-	ReplayRecordCount int                   `json:"replayRecordCount"`
-	DiffResultCount   int                   `json:"diffResultCount"`
-	RecordSideEffects map[string]int        `json:"recordSideEffects"`
-	ReplaySideEffects map[string]int        `json:"replaySideEffects"`
-	Warnings          []string              `json:"warnings,omitempty"`
+	Session                  model.Session         `json:"session"`
+	DataDir                  string                `json:"dataDir"`
+	SessionDir               string                `json:"sessionDir"`
+	Files                    map[string]FileStatus `json:"files"`
+	RecordCount              int                   `json:"recordCount"`
+	ReplayRecordCount        int                   `json:"replayRecordCount"`
+	DiffResultCount          int                   `json:"diffResultCount"`
+	RequestBodyArtifactCount int                   `json:"requestBodyArtifactCount"`
+	RecordSideEffects        map[string]int        `json:"recordSideEffects"`
+	ReplaySideEffects        map[string]int        `json:"replaySideEffects"`
+	Warnings                 []string              `json:"warnings,omitempty"`
 }
 
 // FileStatus describes a known session artifact path.
@@ -67,17 +69,22 @@ func BuildReport(store Store, dataDir, sessionID string) (Report, error) {
 		"replayRecords": inspectFile(filepath.Join(sessionDir, "replay-records.jsonl")),
 		"diffResults":   inspectFile(filepath.Join(sessionDir, "diff-results.json")),
 	}
+	if sess.DaemonMode {
+		files["pidfile"] = inspectFile(filepath.Join(sessionDir, "pidfile"))
+		files["daemonLog"] = inspectFile(filepath.Join(sessionDir, "daemon.log"))
+	}
 
 	report := Report{
-		Session:           *sess,
-		DataDir:           dataDir,
-		SessionDir:        sessionDir,
-		Files:             files,
-		RecordCount:       len(records),
-		ReplayRecordCount: len(replays),
-		DiffResultCount:   len(results),
-		RecordSideEffects: CountRecordDBSideEffects(records),
-		ReplaySideEffects: CountRecordDBSideEffects(replays),
+		Session:                  *sess,
+		DataDir:                  dataDir,
+		SessionDir:               sessionDir,
+		Files:                    files,
+		RecordCount:              len(records),
+		ReplayRecordCount:        len(replays),
+		DiffResultCount:          len(results),
+		RequestBodyArtifactCount: countRequestBodyArtifacts(filepath.Join(sessionDir, "artifacts", "request-bodies")),
+		RecordSideEffects:        CountRecordDBSideEffects(records),
+		ReplaySideEffects:        CountRecordDBSideEffects(replays),
 	}
 	if !files["replayRecords"].Exists {
 		report.Warnings = append(report.Warnings, "replay records have not been generated")
@@ -85,7 +92,24 @@ func BuildReport(store Store, dataDir, sessionID string) (Report, error) {
 	if !files["diffResults"].Exists {
 		report.Warnings = append(report.Warnings, "diff results have not been generated")
 	}
+	if sess.Status != model.SessionRecording && sess.RecordCount > 0 && sess.RecordCount != len(records) {
+		report.Warnings = append(report.Warnings, fmt.Sprintf("session metadata recordCount (%d) differs from records.jsonl count (%d)", sess.RecordCount, len(records)))
+	}
 	return report, nil
+}
+
+func countRequestBodyArtifacts(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".bin") {
+			count++
+		}
+	}
+	return count
 }
 
 func inspectFile(path string) FileStatus {
@@ -129,6 +153,7 @@ func PrintReport(w io.Writer, report Report) {
 	fmt.Fprintf(w, "Records: %d\n", report.RecordCount)
 	fmt.Fprintf(w, "Replay records: %d\n", report.ReplayRecordCount)
 	fmt.Fprintf(w, "Diff results: %d\n", report.DiffResultCount)
+	fmt.Fprintf(w, "Request body artifacts: %d\n", report.RequestBodyArtifactCount)
 	fmt.Fprintln(w)
 
 	fmt.Fprintln(w, "Files:")

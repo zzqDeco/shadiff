@@ -5,7 +5,7 @@ import (
 	"html/template"
 	"io"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 var htmlReportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{

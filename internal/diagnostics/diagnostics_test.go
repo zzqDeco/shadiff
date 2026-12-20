@@ -8,10 +8,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
-	"shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/config"
 )
 
 func TestBuildReport_MissingConfigIsReadOnlyWarning(t *testing.T) {
@@ -99,6 +100,49 @@ func TestPrintReportIncludesSummary(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q:\n%s", want, out.String())
 		}
+	}
+}
+
+func TestBuildReport_ReadOnlyDataDirIsError(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("skipping chmod read-only directory test on windows or root")
+	}
+
+	roDir := filepath.Join(t.TempDir(), "ro-data")
+	if err := os.MkdirAll(roDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	if err := os.Chmod(roDir, 0o555); err != nil {
+		t.Fatalf("Chmod() error = %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(roDir, 0o755)
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.Storage.DataDir = roDir
+	cfg.Log.LogDir = t.TempDir()
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgPath, data, 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	report, err := BuildReport(context.Background(), Options{
+		ConfigPath: cfgPath,
+		Command:    stubCommand(CommandResult{Found: true, Output: "ok\n"}),
+	})
+	if err != nil {
+		t.Fatalf("BuildReport() error = %v", err)
+	}
+	if status := findCheck(t, report, "storage.dataDir").Status; status != Error {
+		t.Fatalf("storage.dataDir status = %q, want %q", status, Error)
+	}
+	if report.Summary.OK {
+		t.Fatal("Summary.OK = true, want false")
 	}
 }
 

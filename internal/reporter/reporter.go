@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // Reporter is the report generator interface

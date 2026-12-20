@@ -6,9 +6,9 @@ import (
 	"slices"
 	"sort"
 
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/storage"
 )
 
 // Engine is the diff engine that compares behavioral differences between recorded and replayed records

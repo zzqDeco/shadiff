@@ -10,8 +10,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // AppendRecord appends a record to the JSONL file.

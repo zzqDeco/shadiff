@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"shadiff/internal/capture/dbhook"
-	"shadiff/internal/config"
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/capture/dbhook"
+	"github.com/zzqDeco/shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/model"
 
 	"github.com/spf13/cobra"
 )

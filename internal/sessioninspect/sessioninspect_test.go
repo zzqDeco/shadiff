@@ -2,11 +2,13 @@ package sessioninspect
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"shadiff/internal/model"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/storage"
 )
 
 func TestBuildReport_CountsArtifactsAndSideEffects(t *testing.T) {
@@ -100,9 +102,61 @@ func TestPrintReportIncludesCounts(t *testing.T) {
 
 	var out bytes.Buffer
 	PrintReport(&out, report)
-	for _, want := range []string{"Session: abc123 (demo)", "Records: 1", "mysql: 1", "redis: 1"} {
+	for _, want := range []string{"Session: abc123 (demo)", "Records: 1", "Request body artifacts: 0", "mysql: 1", "redis: 1"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q:\n%s", want, out.String())
 		}
+	}
+}
+
+func TestBuildReport_InspectsArtifactsDaemonFilesAndRecordCountMismatch(t *testing.T) {
+	dataDir := t.TempDir()
+	store, err := storage.NewFileStore(dataDir)
+	if err != nil {
+		t.Fatalf("NewFileStore() error = %v", err)
+	}
+	session := &model.Session{
+		Name:        "daemon-inspect",
+		Status:      model.SessionCompleted,
+		DaemonMode:  true,
+		RecordCount: 5,
+	}
+	if err := store.Create(session); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if err := store.AppendRecord(session.ID, &model.Record{ID: "rec-1", SessionID: session.ID, Sequence: 1}); err != nil {
+		t.Fatalf("AppendRecord() error = %v", err)
+	}
+	if _, err := store.SaveRequestBodyArtifact(session.ID, "rec-1", bytes.NewReader([]byte("payload"))); err != nil {
+		t.Fatalf("SaveRequestBodyArtifact() error = %v", err)
+	}
+	sessionDir := filepath.Join(dataDir, "sessions", session.ID)
+	if err := os.WriteFile(filepath.Join(sessionDir, "daemon.log"), []byte("started\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile(daemon.log) error = %v", err)
+	}
+
+	report, err := BuildReport(store, dataDir, session.ID)
+	if err != nil {
+		t.Fatalf("BuildReport() error = %v", err)
+	}
+	if report.RequestBodyArtifactCount != 1 {
+		t.Fatalf("RequestBodyArtifactCount = %d, want 1", report.RequestBodyArtifactCount)
+	}
+	if _, ok := report.Files["pidfile"]; !ok {
+		t.Fatal("expected pidfile status in Files for DaemonMode session")
+	}
+	if !report.Files["daemonLog"].Exists {
+		t.Fatal("expected daemonLog to exist in Files for DaemonMode session")
+	}
+
+	foundMismatch := false
+	for _, w := range report.Warnings {
+		if strings.Contains(w, "recordCount (5) differs from records.jsonl count (1)") {
+			foundMismatch = true
+			break
+		}
+	}
+	if !foundMismatch {
+		t.Fatalf("expected recordCount mismatch warning, got warnings=%v", report.Warnings)
 	}
 }

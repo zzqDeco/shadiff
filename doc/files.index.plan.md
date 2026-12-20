@@ -37,6 +37,7 @@ Exclusions:
 | `examples/e2e/api/main.go` | `doc/src/examples/e2e/api/main.go.plan.md` | Demo API | examples |
 | `examples/e2e/assert/main.go` | `doc/src/examples/e2e/assert/main.go.plan.md` | E2E Assertion Helper | examples |
 | `examples/e2e/api/Dockerfile` | - | Demo Tooling | examples |
+| `examples/e2e/api/go.mod` | - | Submodule Definition | examples |
 | `examples/e2e/docker-compose.yml` | - | Demo Tooling | examples |
 | `examples/e2e/init/mongo.js` | - | Demo Data Initialization | examples |
 | `examples/e2e/init/mysql.sql` | - | Demo Data Initialization | examples |
@@ -185,6 +186,12 @@ Exclusions:
 | Source File | Doc File | File Type | Module |
 |---|---|---|---|
 | `internal/logger/logger.go` | `doc/src/internal/logger/logger.go.plan.md` | Logger | logger |
+
+### internal/integration/
+
+| Source File | Doc File | File Type | Module |
+|---|---|---|---|
+| `internal/integration/go.mod` | - | Submodule Definition | integration |
 
 ## Summary
 

@@ -3,7 +3,7 @@ package reporter
 import (
 	"strings"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // DifferenceSummary groups differences into operator-facing categories.

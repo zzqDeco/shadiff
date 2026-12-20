@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // TransformConfig holds the request transformation configuration

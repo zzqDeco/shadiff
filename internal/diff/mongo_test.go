@@ -3,7 +3,7 @@ package diff
 import (
 	"testing"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 func testMongoSideEffect(database, collection, operation string) model.SideEffect {

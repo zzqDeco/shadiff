@@ -12,13 +12,13 @@ import (
 	"syscall"
 	"time"
 
-	"shadiff/internal/capture"
-	"shadiff/internal/capture/dbhook"
-	"shadiff/internal/config"
-	"shadiff/internal/daemon"
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/capture"
+	"github.com/zzqDeco/shadiff/internal/capture/dbhook"
+	"github.com/zzqDeco/shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/daemon"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/storage"
 
 	"github.com/spf13/cobra"
 )

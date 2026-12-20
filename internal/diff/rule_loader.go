@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"shadiff/internal/config"
+	"github.com/zzqDeco/shadiff/internal/config"
 
 	"gopkg.in/yaml.v3"
 )

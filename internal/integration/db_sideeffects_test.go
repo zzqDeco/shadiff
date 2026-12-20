@@ -25,11 +25,11 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 
-	"shadiff/internal/capture/dbhook"
-	diffengine "shadiff/internal/diff"
-	"shadiff/internal/model"
-	replayengine "shadiff/internal/replay"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/capture/dbhook"
+	diffengine "github.com/zzqDeco/shadiff/internal/diff"
+	"github.com/zzqDeco/shadiff/internal/model"
+	replayengine "github.com/zzqDeco/shadiff/internal/replay"
+	"github.com/zzqDeco/shadiff/internal/storage"
 )
 
 const (

@@ -8,11 +8,11 @@ import (
 	"syscall"
 	"time"
 
-	"shadiff/internal/capture/dbhook"
-	"shadiff/internal/logger"
-	"shadiff/internal/model"
-	"shadiff/internal/replay"
-	"shadiff/internal/storage"
+	"github.com/zzqDeco/shadiff/internal/capture/dbhook"
+	"github.com/zzqDeco/shadiff/internal/logger"
+	"github.com/zzqDeco/shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/replay"
+	"github.com/zzqDeco/shadiff/internal/storage"
 
 	"github.com/spf13/cobra"
 )

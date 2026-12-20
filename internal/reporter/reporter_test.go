@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"shadiff/internal/model"
+	"github.com/zzqDeco/shadiff/internal/model"
 )
 
 // sampleData returns test fixtures for reporter tests.
