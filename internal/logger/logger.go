@@ -8,14 +8,89 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 var (
-	instance *slog.Logger
-	logFile  *os.File
-	mu       sync.Mutex
+	instance  atomic.Pointer[slog.Logger]
+	logWriter *dailyFileWriter
+	mu        sync.Mutex
+	nowFunc   = time.Now
 )
+
+type dailyFileWriter struct {
+	mu          sync.Mutex
+	logDir      string
+	currentDate string
+	file        *os.File
+	closed      bool
+	now         func() time.Time
+}
+
+func newDailyFileWriter(logDir string, now func() time.Time) (*dailyFileWriter, string, error) {
+	if now == nil {
+		now = time.Now
+	}
+	w := &dailyFileWriter{
+		logDir: logDir,
+		now:    now,
+	}
+	today := w.now().Format("2006-01-02")
+	logPath, err := w.openForDateLocked(today)
+	if err != nil {
+		return nil, "", err
+	}
+	return w, logPath, nil
+}
+
+func (w *dailyFileWriter) openForDateLocked(date string) (string, error) {
+	fileName := fmt.Sprintf("shadiff-%s.log", date)
+	logPath := filepath.Join(w.logDir, fileName)
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return "", fmt.Errorf("failed to open log file %s: %w", logPath, err)
+	}
+	if w.file != nil {
+		_ = w.file.Sync()
+		_ = w.file.Close()
+	}
+	w.file = f
+	w.currentDate = date
+	return logPath, nil
+}
+
+func (w *dailyFileWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return len(p), nil
+	}
+	today := w.now().Format("2006-01-02")
+	if w.file == nil || today != w.currentDate {
+		if _, err := w.openForDateLocked(today); err != nil {
+			return 0, err
+		}
+	}
+	return w.file.Write(p)
+}
+
+func (w *dailyFileWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closed = true
+	if w.file == nil {
+		return nil
+	}
+	syncErr := w.file.Sync()
+	closeErr := w.file.Close()
+	w.file = nil
+	w.currentDate = ""
+	if closeErr != nil {
+		return closeErr
+	}
+	return syncErr
+}
 
 // Init initializes the global logger. Logs are written to stderr and a daily-rotated file.
 // When daemonMode is true, logs are written only to the file (no stderr output).
@@ -29,24 +104,21 @@ func Init(logDir, level string, daemonMode ...bool) error {
 		return fmt.Errorf("failed to create log directory: %w", err)
 	}
 
-	fileName := fmt.Sprintf("shadiff-%s.log", time.Now().Format("2006-01-02"))
-	logPath := filepath.Join(logDir, fileName)
-
-	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	w, logPath, err := newDailyFileWriter(logDir, nowFunc)
 	if err != nil {
-		return fmt.Errorf("failed to open log file %s: %w", logPath, err)
+		return err
 	}
 
-	if logFile != nil {
-		logFile.Close()
+	if logWriter != nil {
+		_ = logWriter.Close()
 	}
-	logFile = f
+	logWriter = w
 
 	var writer io.Writer
 	if isDaemon {
-		writer = f
+		writer = w
 	} else {
-		writer = io.MultiWriter(os.Stderr, f)
+		writer = io.MultiWriter(os.Stderr, w)
 	}
 
 	slogLevel := slog.LevelInfo
@@ -64,10 +136,11 @@ func Init(logDir, level string, daemonMode ...bool) error {
 		AddSource: false,
 	})
 
-	instance = slog.New(handler)
-	slog.SetDefault(instance)
+	l := slog.New(handler)
+	instance.Store(l)
+	slog.SetDefault(l)
 
-	instance.Info("Logger initialized",
+	l.Info("Logger initialized",
 		"logPath", logPath,
 		"pid", os.Getpid(),
 		"daemon", isDaemon,
@@ -80,19 +153,19 @@ func Init(logDir, level string, daemonMode ...bool) error {
 func Close() {
 	mu.Lock()
 	defer mu.Unlock()
-	if logFile != nil {
-		logFile.Sync()
-		logFile.Close()
-		logFile = nil
+	instance.Store(nil)
+	if logWriter != nil {
+		_ = logWriter.Close()
+		logWriter = nil
 	}
 }
 
 // L returns the global logger instance.
 func L() *slog.Logger {
-	if instance == nil {
-		return slog.Default()
+	if l := instance.Load(); l != nil {
+		return l
 	}
-	return instance
+	return slog.Default()
 }
 
 // --- Domain convenience methods ---
@@ -132,9 +205,14 @@ func SessionEvent(event string, sessionID string, attrs ...any) {
 	L().Info("[SESSION]", args...)
 }
 
-// Error logs a general error.
+// Error logs a general error. Passing a nil err is safe and logs "<nil>".
 func Error(msg string, err error, attrs ...any) {
-	args := []any{"error", err.Error()}
+	errMsg := "<nil>"
+	if err != nil {
+		errMsg = err.Error()
+	}
+	args := make([]any, 0, len(attrs)+2)
+	args = append(args, "error", errMsg)
 	args = append(args, attrs...)
 	L().Error(msg, args...)
 }

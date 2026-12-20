@@ -45,7 +45,7 @@
   - **Serial replay enforcement**: When replay DB proxies are enabled, rejects `concurrency > 1` with a clear validation error because DB side-effect attribution is request-window based.
   - **Engine configuration**: Creates a `replay.EngineConfig` with session ID, target URL, concurrency, delay, `MaxBodySize` (from `capture.maxBodySize`), optional side-effect channel parameters, and optional DB-hook flush settings, then delegates execution to `engine.RunContext(runCtx)` backed by `signal.NotifyContext` (`os.Interrupt`, `syscall.SIGTERM`).
   - **Error counting**: Iterates over results to count entries with non-nil `Error` fields for the summary.
-  - **Session update**: After replay, updates the session's status to `SessionReplayed` and records the target URL. Errors during update are silently ignored.
+  - **Session update**: After replay, updates the session's status to `SessionReplayed` and records the target URL, logging errors to `logger.Error` and `os.Stderr` if loading or persisting fails.
 
 ## 5. Dependencies
 - Internal:
@@ -66,7 +66,7 @@
 
 ## 7. Maintenance Notes
 - Replay DB proxy support accepts either explicit CLI flags or `replay.dbProxies` config values. Keep CLI precedence higher than config values.
-- The `store.Update(session)` error after replay is silently ignored. Consider logging the error at minimum.
+- Session metadata update failures after replay are logged via `logger.Error` and surfaced as warnings on stderr.
 - The `resolveSession()` function assumes `store.List()` returns sessions ordered by creation time (latest first). Verify this assumption holds in the storage implementation.
 - Concurrency default is 1 (sequential replay). When replay DB proxies are enabled, this is also the required mode.
 - The replay summary counts errors by checking `r.Error != nil`. If partial errors or retries are introduced, this counting logic may need refinement.

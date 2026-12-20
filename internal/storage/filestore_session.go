@@ -202,7 +202,7 @@ func (fs *FileStore) saveSession(sess *model.Session) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
+	return writeFileAtomic(dir, path, "session-*.json.tmp", data, 0644)
 }
 
 func hasAnyTag(sessionTags, filterTags []string) bool {

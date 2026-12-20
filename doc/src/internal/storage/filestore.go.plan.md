@@ -19,6 +19,7 @@
 ## 4. Key Implementation Details
 - `FileStore` keeps `baseDir string` and `mu sync.RWMutex` shared by all split implementation files.
 - `NewFileStore(baseDir)` creates the `sessions/` subdirectory and returns the store.
+- `writeFileAtomic(dir, targetPath, pattern, data, perm)` provides shared temp-file + `os.Chmod` + `os.Rename` atomic writes for sibling files.
 - Session, record, artifact, diff-result, and path helper methods live in `filestore_session.go`, `filestore_record.go`, `filestore_artifact.go`, `filestore_diff.go`, and `filestore_path.go`.
 
 ## 5. Dependencies

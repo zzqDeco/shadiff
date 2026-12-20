@@ -25,8 +25,9 @@
   - `replay.concurrency >= 1`
   - `replay.delayMs >= 0`
   - `replay.retryCount >= 0`
-  - `replay.timeout` parses as `time.Duration`
+  - `replay.timeout` parses as a positive `time.Duration` (`> 0`)
   - `diff.maxDiffs >= 1`
+  - `storage.maxSessions >= 0`
   - `log.level` in `debug|info|warn|error`
   - each capture and replay DB proxy uses a type supported by `internal/dbtype` and has non-empty listen/target addresses
 - Validation is intentionally synchronous and side-effect free.

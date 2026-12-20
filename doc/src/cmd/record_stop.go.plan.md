@@ -33,10 +33,10 @@
   - `stopSession string` -- Holds the `--session` flag value.
 - Key behaviors:
   - **Session resolution**: `findSession()` first tries `store.Get(nameOrID)` for direct ID lookup, then `store.List()` with name filter. If multiple sessions match the name, lists them all and requires the user to specify an exact ID.
-  - **Stale PID detection**: If the PID file exists but the process is dead, cleans up the PID file, updates session status to `completed`, and reports the stale state.
+  - **Stale PID detection**: If the PID file exists but the process is dead, cleans up the PID file, updates session status to `completed` (warning to stderr if persistence fails), and reports the stale state.
   - **Graceful stop**: Sends SIGTERM (Unix) or os.Interrupt (Windows) via `daemon.SendStop()`.
   - **Polling wait**: Polls every 500ms for up to 10 seconds (20 iterations) checking `daemon.IsRunning()`.
-  - **Force kill**: If the process does not exit within the timeout, calls `daemon.ForceKill()`, removes the PID file, and updates the session.
+  - **Force kill**: If the process does not exit within the timeout, calls `daemon.ForceKill()`, removes the PID file, and updates the session (warning to stderr if persistence fails).
 
 ## 5. Dependencies
 - Internal:

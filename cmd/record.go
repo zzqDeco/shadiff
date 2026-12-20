@@ -168,7 +168,9 @@ func runDaemonParent(cobraCmd *cobra.Command, dataDir, listenAddr string, dbProx
 
 	// Update session with PID
 	session.PID = pid
-	store.Update(session)
+	if err := store.Update(session); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: failed to update session %s with PID %d: %v\n", session.ID, pid, err)
+	}
 
 	fmt.Printf("Recording started in background (session: %s, PID: %d)\n", session.ID, pid)
 	fmt.Printf("  Name:   %s\n", session.Name)
@@ -190,6 +192,12 @@ func buildDaemonChildArgs(sessionID, listenAddr string, dbProxies []config.DBPro
 	}
 	if cfgFile != "" {
 		args = append(args, "--config", currentConfigPath())
+	}
+	if verbose {
+		args = append(args, "--verbose")
+	}
+	if quiet {
+		args = append(args, "--quiet")
 	}
 	if recordDuration != "" {
 		args = append(args, "--duration", recordDuration)
@@ -229,7 +237,9 @@ func runRecordLoop(dataDir, listenAddr string, dbProxies []config.DBProxyConfig)
 			if sess, getErr := store.Get(recordSession); getErr == nil {
 				sess.Status = model.SessionCompleted
 				sess.PID = 0
-				_ = store.Update(sess)
+				if updateErr := store.Update(sess); updateErr != nil {
+					logger.Error("update failed daemon session failed", updateErr, "session", recordSession)
+				}
 			}
 			sessionDir := filepath.Join(dataDir, "sessions", recordSession)
 			_ = daemon.RemovePID(sessionDir)
@@ -253,7 +263,9 @@ func runRecordLoop(dataDir, listenAddr string, dbProxies []config.DBProxyConfig)
 			return fmt.Errorf("failed to load session %s: %w", recordSession, err)
 		}
 		session.PID = os.Getpid()
-		store.Update(session)
+		if err := store.Update(session); err != nil {
+			logger.Error("update daemon session PID failed", err, "session", session.ID)
+		}
 
 		sessionDir := filepath.Join(dataDir, "sessions", session.ID)
 		defer daemon.RemovePID(sessionDir)

@@ -142,10 +142,15 @@ func runReplay(cmd *cobra.Command, args []string) error {
 
 	// Update session status
 	session, err := store.Get(sessionID)
-	if err == nil {
+	if err != nil {
+		logger.Error("load session after replay failed", err, "session", sessionID)
+	} else {
 		session.Status = model.SessionReplayed
 		session.Target = model.EndpointConfig{BaseURL: replayTarget}
-		store.Update(session)
+		if err := store.Update(session); err != nil {
+			logger.Error("update session after replay failed", err, "session", sessionID)
+			fmt.Fprintf(os.Stderr, "Warning: failed to update session %s status: %v\n", sessionID, err)
+		}
 	}
 
 	// Print summary

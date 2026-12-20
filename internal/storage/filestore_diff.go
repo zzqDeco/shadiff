@@ -24,7 +24,7 @@ func (fs *FileStore) SaveResults(sessionID string, results []model.DiffResult) e
 	if err != nil {
 		return fmt.Errorf("marshal diff results: %w", err)
 	}
-	return os.WriteFile(path, data, 0644)
+	return writeFileAtomic(dir, path, "diff-results-*.json.tmp", data, 0644)
 }
 
 // LoadResults loads diff results.

@@ -17,7 +17,8 @@
 
 ## 4. Key Implementation Details
 - Public methods acquire the `FileStore` mutex and resolve session directories through `sessionDir()` before filesystem access so invalid or traversal session IDs cannot escape `{baseDir}/sessions/`.
-- `Create()` assigns an 8-character UUID when needed, initializes timestamps, tags, and metadata, and writes `session.json`.
+- `Create()` assigns an 8-character UUID when needed, initializes timestamps, tags, and metadata, and writes `session.json` atomically via `writeFileAtomic()`.
+- `Update()` refreshes `UpdatedAt` and persists `session.json` atomically via `writeFileAtomic()`.
 - `List()` skips corrupted session directories and sorts by `UpdatedAt` descending.
 - `PruneOldest()` removes oldest non-recording sessions until the configured maximum is satisfied.
 

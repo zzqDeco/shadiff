@@ -20,11 +20,12 @@
 - Both read and write paths validate `sessionID` via `sessionDir()`.
 - JSONL lines are appended under the `FileStore` write lock.
 - `listRecords()` returns `nil, nil` when the JSONL file is missing.
-- Corrupted JSONL lines are skipped, preserving the previous resilience behavior.
+- Corrupted JSONL lines are skipped with a structured warning via `logger.Warn(...)` including session, filename, line number, and error, preserving resilience while making data loss visible.
 - Uses streaming `bufio.Reader.ReadBytes('\n')` instead of a fixed 10 MB `bufio.Scanner` token cap so large Base64-encoded bodies round-trip cleanly.
+- `CountRecords()` streams `records.jsonl` line-by-line and counts valid JSON objects (`trimmed[0] == '{' && json.Valid(trimmed)`) without allocating or unmarshaling full `model.Record` slices.
 
 ## 5. Dependencies
-- Internal: `shadiff/internal/model`.
+- Internal: `shadiff/internal/logger`, `shadiff/internal/model`.
 - External: Go standard library only.
 
 ## 6. Change Impact

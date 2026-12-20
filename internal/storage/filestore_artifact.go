@@ -10,10 +10,9 @@ import (
 // SaveRequestBodyArtifact persists the full captured request body for a record and returns
 // a session-relative artifact path suitable for model.HTTPRequest.BodyRef.
 func (fs *FileStore) SaveRequestBodyArtifact(sessionID, recordID string, src io.Reader) (string, error) {
-	fs.mu.Lock()
-	defer fs.mu.Unlock()
-
+	fs.mu.RLock()
 	sessionRoot, err := fs.sessionDir(sessionID)
+	fs.mu.RUnlock()
 	if err != nil {
 		return "", err
 	}
@@ -23,19 +22,37 @@ func (fs *FileStore) SaveRequestBodyArtifact(sessionID, recordID string, src io.
 
 	relPath := filepath.Join("artifacts", "request-bodies", recordID+".bin")
 	fullPath := filepath.Join(sessionRoot, relPath)
-	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+	artifactDir := filepath.Dir(fullPath)
+	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
 		return "", fmt.Errorf("create request body artifact dir: %w", err)
 	}
 
-	f, err := os.Create(fullPath)
+	tmpFile, err := os.CreateTemp(artifactDir, ".artifact-*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("create request body artifact: %w", err)
 	}
-	defer f.Close()
+	tmpName := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
 
-	if _, err := io.Copy(f, src); err != nil {
+	if _, err := io.Copy(tmpFile, src); err != nil {
+		_ = tmpFile.Close()
 		return "", fmt.Errorf("write request body artifact: %w", err)
 	}
+	if err := tmpFile.Close(); err != nil {
+		return "", fmt.Errorf("close request body artifact: %w", err)
+	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		return "", fmt.Errorf("chmod request body artifact: %w", err)
+	}
+	if err := os.Rename(tmpName, fullPath); err != nil {
+		return "", fmt.Errorf("commit request body artifact: %w", err)
+	}
+	cleanup = false
 
 	return filepath.ToSlash(relPath), nil
 }
